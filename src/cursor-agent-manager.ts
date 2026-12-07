@@ -62,6 +62,20 @@ function canonicalizeToolList(tools: CursorSettings['tools']): string[] | null {
   return tools === undefined ? null : [...tools].sort();
 }
 
+function canonicalizeJson(value: unknown): unknown {
+  if (value === undefined) return null;
+  if (Array.isArray(value)) return value.map((item) => canonicalizeJson(item));
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, entryValue]) => entryValue !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    const sorted = Object.create(null) as Record<string, unknown>;
+    for (const [key, entryValue] of entries) sorted[key] = canonicalizeJson(entryValue);
+    return sorted;
+  }
+  return value;
+}
+
 const objectIdentities = new WeakMap<object, number>();
 let nextObjectIdentity = 0;
 
@@ -82,10 +96,14 @@ function objectIdentity(value: object | undefined): number | null {
  * live executors, so it is keyed by object identity. `resourceProviderOptions` and `fs` decide
  * where the agent's own tools run and are live objects or factories, keyed the same way.
  * `teamId` is not persisted by the SDK, so a handle resumed for one team must not serve another.
- * `hostMcpBridgeUrls` selects which MCP URLs bypass the local admin MCP policy.
- * `onMcpAuthRequest` answers the agent's MCP sign-in requests and `onConnectionStateChange` is the
- * caller's retry listener. The SDK keeps both on the handle and does not persist them, so they are
- * keyed by function identity: a handle resumed with one callback must not serve another.
+ * `mcpServers` is not persisted by the SDK either and is re-passed on resume, so its canonical
+ * effective configuration (including per-server `skills` policy and removals) is included in the
+ * key. `hostMcpBridgeUrls` selects which MCP URLs bypass the local admin MCP policy.
+ * `onMcpAuthRequest` answers the agent's MCP sign-in requests, `onMcpElicitation` handles MCP URL
+ * elicitation challenges, and `onConnectionStateChange` is the caller's retry listener. The SDK
+ * keeps these on the handle and does not persist them, so they are keyed by function identity: a
+ * handle resumed with one callback must not serve another. `loadParentRules` controls whether extra
+ * workspace `dirs` load ancestor `AGENTS.md` files and is likewise not persisted.
  */
 export function resumeCacheKey(agentId: string, settings: CursorSettings): string {
   const effective = { ...settings, ...settings.sdkAgentOptions };
@@ -96,12 +114,15 @@ export function resumeCacheKey(agentId: string, settings: CursorSettings): strin
     tools: canonicalizeToolList(effective.tools),
     disallowedTools: canonicalizeToolList(effective.disallowedTools),
     teamId: effective.teamId ?? null,
+    mcpServers: canonicalizeJson(effective.mcpServers),
+    loadParentRules: local?.loadParentRules ?? null,
     subagentInherit: objectIdentity(local?.subagentInherit),
     resourceProviderOptions: objectIdentity(local?.resourceProviderOptions),
     fs: objectIdentity(local?.fs),
     reportedWorkspacePath: local?.reportedWorkspacePath ?? null,
     hostMcpBridgeUrls: local?.hostMcpBridgeUrls ? [...local.hostMcpBridgeUrls].sort() : null,
     onMcpAuthRequest: objectIdentity(local?.onMcpAuthRequest),
+    onMcpElicitation: objectIdentity(local?.onMcpElicitation),
     onConnectionStateChange: objectIdentity(local?.onConnectionStateChange),
   });
 }

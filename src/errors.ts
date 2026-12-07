@@ -7,6 +7,8 @@ import {
   IntegrationNotConnectedError,
   NetworkError,
   RateLimitError,
+  RUN_LIMIT_REACHED_CODE,
+  RunLimitReachedError,
   UnsupportedRunOperationError,
   type RunResult,
 } from '@cursor/sdk';
@@ -103,6 +105,9 @@ export function mapCursorError(error: unknown, context: CursorErrorContext): Err
     data.provider = error.provider;
     data.helpUrl = error.helpUrl;
     retryable = false;
+  } else if (error instanceof RunLimitReachedError) {
+    retryable = false;
+    data.code ??= RUN_LIMIT_REACHED_CODE;
   } else if (error instanceof UnsupportedRunOperationError) {
     retryable = false;
   } else if (error instanceof ConfigurationError) {

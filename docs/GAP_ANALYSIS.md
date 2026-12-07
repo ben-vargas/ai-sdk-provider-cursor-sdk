@@ -1,10 +1,11 @@
 # AI SDK v7/v6 gap analysis
 
 This document compares the union of AI SDK v7 (`LanguageModelV4` / `ProviderV4`) and AI SDK v6
-(`LanguageModelV3` / `ProviderV3`) with the public surface of `@cursor/sdk@1.5.0`, the version
+(`LanguageModelV3` / `ProviderV3`) with the public surface of `@cursor/sdk@1.5.5`, the version
 pinned on `main`. The `ai-sdk-v6` branch still pins `1.4.0`, so the
-[1.4.1 – 1.5.0 section](#cursor-sdk-141--150) does not apply there. It describes the AI SDK v7
-behavior implemented on `main`; rows that differ for the `ai-sdk-v6` branch are marked.
+[1.4.1 – 1.5.0](#cursor-sdk-141--150) and [1.5.1 – 1.5.5](#cursor-sdk-151--155) sections do not
+apply there. It describes the AI SDK v7 behavior implemented on `main`; rows that differ for the
+`ai-sdk-v6` branch are marked.
 
 This document defaults to the v7 `main` behavior. On the `ai-sdk-v6` branch, v7-only rows do not
 apply; where a row distinguishes versions, the v6 behavior is authoritative. Named Cursor SDK
@@ -71,24 +72,24 @@ marks all tool parts `dynamic: true` and exposes raw values only after credentia
 
 ## Generation controls
 
-| AI SDK feature                               | Classification                           | Implemented behavior                                                                                                                                        |
-| -------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `temperature`                                | **UNSUPPORTED-WARN**                     | Ignored.                                                                                                                                                    |
-| `topP`                                       | **UNSUPPORTED-WARN**                     | Ignored.                                                                                                                                                    |
-| `topK`                                       | **UNSUPPORTED-WARN**                     | Ignored.                                                                                                                                                    |
-| `presencePenalty`                            | **UNSUPPORTED-WARN**                     | Ignored.                                                                                                                                                    |
-| `frequencyPenalty`                           | **UNSUPPORTED-WARN**                     | Ignored.                                                                                                                                                    |
-| `seed`                                       | **UNSUPPORTED-WARN**                     | Ignored.                                                                                                                                                    |
-| Non-empty `stopSequences`                    | **UNSUPPORTED-WARN**                     | Ignored. An empty array does not warn.                                                                                                                      |
-| `maxOutputTokens`                            | **UNSUPPORTED-WARN**                     | Cursor accepts no output-token cap through this SDK.                                                                                                        |
-| Text response format                         | **SUPPORTED**                            | Normal text generation.                                                                                                                                     |
-| JSON response format, with or without schema | **UNSUPPORTED-WARN**                     | Treated as plain text and left to client parsing/validation; no constrained-decoding guarantee.                                                             |
-| AI SDK reasoning effort (v7 only)            | **UNSUPPORTED-WARN** for concrete values | `undefined` and `'provider-default'` do not warn. Select Cursor model parameters/variants instead.                                                          |
-| Cursor model selection                       | **SUPPORTED**                            | Open string ID plus `modelParams`; reasserted on every send because Cursor model overrides are sticky and resumed handles may not report a model.           |
-| Caller-supplied headers                      | **UNSUPPORTED-WARN** (`other` warning)   | Cursor owns its transport. AI SDK's injected `user-agent: ai/<version>` is filtered and does not warn.                                                      |
-| `AbortSignal`                                | **SUPPORTED**                            | Agent acquisition and send waits are abort-raced and preserve the original reason; late call-scoped agents are released and late run handles are cancelled. |
-| `includeRawChunks`                           | **SUPPORTED**                            | Redacted `InteractionUpdate` values become raw stream parts. Standard AI SDK v7 callers request them with `include: { rawChunks: true }`.                   |
-| Call-level Cursor overrides                  | **SUPPORTED**                            | Strict `providerOptions.cursor` parsing for `agentId`, `mode`, `modelParams`, `idempotencyKey`, and `localForce`.                                           |
+| AI SDK feature                               | Classification                           | Implemented behavior                                                                                                                                                                                                                                                      |
+| -------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `temperature`                                | **UNSUPPORTED-WARN**                     | Ignored.                                                                                                                                                                                                                                                                  |
+| `topP`                                       | **UNSUPPORTED-WARN**                     | Ignored.                                                                                                                                                                                                                                                                  |
+| `topK`                                       | **UNSUPPORTED-WARN**                     | Ignored.                                                                                                                                                                                                                                                                  |
+| `presencePenalty`                            | **UNSUPPORTED-WARN**                     | Ignored.                                                                                                                                                                                                                                                                  |
+| `frequencyPenalty`                           | **UNSUPPORTED-WARN**                     | Ignored.                                                                                                                                                                                                                                                                  |
+| `seed`                                       | **UNSUPPORTED-WARN**                     | Ignored.                                                                                                                                                                                                                                                                  |
+| Non-empty `stopSequences`                    | **UNSUPPORTED-WARN**                     | Ignored. An empty array does not warn.                                                                                                                                                                                                                                    |
+| `maxOutputTokens`                            | **UNSUPPORTED-WARN**                     | AI SDK `maxOutputTokens` is not auto-mapped to Cursor's local-only, account-gated multi-step `limits.maxOutputTokens`; on v7 (`main`), configure `settings.limits` or `providerOptions.cursor.limits` explicitly (`ai-sdk-v6` pins `1.4.0` and does not accept `limits`). |
+| Text response format                         | **SUPPORTED**                            | Normal text generation.                                                                                                                                                                                                                                                   |
+| JSON response format, with or without schema | **UNSUPPORTED-WARN**                     | Treated as plain text and left to client parsing/validation; no constrained-decoding guarantee.                                                                                                                                                                           |
+| AI SDK reasoning effort (v7 only)            | **UNSUPPORTED-WARN** for concrete values | `undefined` and `'provider-default'` do not warn. Select Cursor model parameters/variants instead.                                                                                                                                                                        |
+| Cursor model selection                       | **SUPPORTED**                            | Open string ID plus `modelParams`; reasserted on every send because Cursor model overrides are sticky and resumed handles may not report a model.                                                                                                                         |
+| Caller-supplied headers                      | **UNSUPPORTED-WARN** (`other` warning)   | Cursor owns its transport. AI SDK's injected `user-agent: ai/<version>` is filtered and does not warn.                                                                                                                                                                    |
+| `AbortSignal`                                | **SUPPORTED**                            | Agent acquisition and send waits are abort-raced and preserve the original reason; late call-scoped agents are released and late run handles are cancelled.                                                                                                               |
+| `includeRawChunks`                           | **SUPPORTED**                            | Redacted `InteractionUpdate` values become raw stream parts. Standard AI SDK v7 callers request them with `include: { rawChunks: true }`.                                                                                                                                 |
+| Call-level Cursor overrides                  | **SUPPORTED**                            | Strict `providerOptions.cursor` parsing for `agentId`, `mode`, `modelParams`, `idempotencyKey`, `localForce`, and (v7 `main` only) `limits`. `ai-sdk-v6` pins `1.4.0` and rejects `limits`.                                                                               |
 
 ## Outputs
 
@@ -158,7 +159,7 @@ path: usage still comes from `turn-ended` deltas and terminal `RunResult.usage`,
 the run being reported rather than to the agent's lifetime.
 
 `@cursor/sdk` declares `toTokenUsage` and `sumTokenUsage` in its internal `usage-types.d.ts`, but
-`@cursor/sdk@1.5.0` still does not export those functions from its public package entry point. The
+`@cursor/sdk@1.5.5` still does not export those functions from its public package entry point. The
 provider therefore performs the same documented field-wise fallback calculation locally rather than
 importing a non-exported subpath.
 
@@ -380,6 +381,109 @@ Other surface changes, none used by the provider:
   now documented as read on demand during a run, so it must return the bytes of every completed
   `create` or `update`. A custom `local.store` is passed through unchanged.
 - No runtime or peer dependency changed between 1.4.0 and 1.5.0.
+
+## Cursor SDK 1.5.1 – 1.5.5
+
+Triage from the published type declarations and bundles of `1.5.1` through `1.5.5`. None of it has
+been run against the live Cursor API yet; see [ASSUMPTIONS.md](ASSUMPTIONS.md).
+
+Options:
+
+- `SendOptions.limits` (`RunLimits: { maxSteps?, maxOutputTokens? }`, 1.5.4): mapped explicitly as
+  `CursorSettings.limits` and per-call `providerOptions.cursor.limits` (call replaces settings as a
+  whole, typed via JSON-compatible `CursorRunLimits` / `CursorProviderOptions`). Validated strictly
+  to match the SDK's `validateRunLimits` bounds (`maxSteps` positive integer `<= 4294967295`,
+  `maxOutputTokens` positive safe integer, at least one set) and rejected against cloud targets
+  (following `CursorAgentManager.acquire` precedence so a per-call local `agentId` still accepts
+  `limits`). AI SDK's standard `maxOutputTokens` call option is deliberately not auto-mapped
+  because Cursor's `limits` is local-only, server-access-gated per account, checked only after each
+  main-loop model call (so a single-call turn can exceed it and finish normally, `Task` subagents
+  are excluded, and each reconnect right after a model call can leave that call uncounted), and
+  ends with `status: 'error'` and `error.code: 'run_limit_reached'` rather than
+  `finishReason: 'length'` (`generateText` rejects with that `APICallError`; use `streamText` or
+  `onRunResult` to retain prior text and usage).
+- `local.loadParentRules` (1.5.4): mapped in the validated `local` settings and passed at local
+  agent creation. Controls whether multi-root agents with extra `dirs` also load ancestor
+  `AGENTS.md` files inside each root's git repository (defaults to `true`; no effect on single-root
+  agents). Cursor does not persist it; on `agentId` resume pass it through `sdkAgentOptions.local`,
+  where the resume cache keys it by value.
+- `local.onMcpElicitation` (1.5.5): mapped in the validated `local` settings and passed at local
+  agent creation. Public API (unlike the `@internal` `onMcpAuthRequest`) with all request/response
+  types exported from `@cursor/sdk`. Handles MCP `elicitation/create` (`mode: 'url'`) challenges,
+  advertises `elicitation.url` during MCP `initialize`, and retries the tool call when accepted
+  (unset or returning `undefined` declines). Cursor does not persist it; on `agentId` resume pass it
+  through `sdkAgentOptions.local`, where the resume cache keys it by function identity. Its per-send
+  replacement on `LocalSendOptions` is known-excluded: the provider maps only `force` per call.
+- `cloud.env.id` (1.5.1): mapped on the `type: 'cloud'` branch of `cloud.env` (using a discriminated
+  union so `pool` and `machine` still reject `id`). Saved cloud environment selectors (`type: 'cloud'`
+  with `id` or `name`) are also rejected when combined with non-empty `cloud.repos`, matching the
+  SDK contract. Nested inside an already-mapped key; the drift guard now checks
+  `CloudAgentOptions['env']` variants and keys in both directions.
+- `mcpServers.*.skills` (`McpSkillsMode: 'approve' | 'auto' | 'disabled'`, 1.5.4): mapped on both
+  stdio and HTTP/SSE branches of `mcpServerSchema` for top-level `mcpServers`, and effective
+  `mcpServers` (including `skills` policy and removals) are now included in `resumeCacheKey`. Local
+  agents use `skills` to control MCP skills capability advertisement; cloud agents strip it. Inline
+  `McpServerConfig` records in `agents.*.mcpServers` are rejected at validation time to match
+  `@cursor/sdk`'s `subagent-conversion` runtime rejection (custom subagents accept string references
+  only and inherit parent `mcpServers`). The drift guard now checks `McpServerConfig` branch
+  exhaustiveness, transport discriminators, `auth` keys, both transport branches, `McpSkillsMode`
+  values, and `RunLimits` keys in both directions.
+
+Events:
+
+- No `InteractionUpdate`, `NestedTaskUpdate`, or tool-call types changed between `1.5.0` and
+  `1.5.5`.
+- In `1.5.4`, the cloud run stream bundle deduplicates consecutive identical running `tool_call`
+  messages on its `run.stream()` buffer and forwards `model-call-completed` directly to `onDelta`
+  without advancing the cloud SSE reconnect cursor (matching `shell-tool-call-delta`). The
+  provider's existing raw-only handling of `model-call-completed` remains appropriate.
+
+Errors:
+
+- `RunLimitReachedError` and `RUN_LIMIT_REACHED_CODE` (`'run_limit_reached'`, 1.5.4): mapped as a
+  non-retryable `APICallError` with `data.code === 'run_limit_reached'` in both `mapCursorError`
+  and `createRunError`, and terminal runs produce finish reason
+  `{ unified: 'error', raw: 'run_limit_reached' }`.
+- `RateLimitError.rateLimit` (`SdkRateLimit: { limit?, remaining?, reset? }` from `X-RateLimit-*`
+  headers on 429, 1.5.2): not copied into `APICallError.data` or response headers; stays readable on
+  the mapped error's `cause`, matching `CursorSdkError.retryAfterMs`.
+
+Inherited runtime behavior, with no provider change:
+
+- Persisted local runs whose host process has exited are now closed automatically on `resume` and on
+  the next `send` (1.5.2). `localForce` (`local.force`) is still required both to preempt a run
+  whose owner process is still alive and to recover a run whose host process exited after claiming
+  it but before starting it.
+- On checkpoint resume, duplicate deliveries of an unfinished local custom tool call with the same
+  `toolCallId` are coalesced so the callback runs once and shares its result (1.5.3).
+- The SDK's own `resolveDefaultApiKey()` now checks `GROK_BUILD_API_KEY` before `CURSOR_API_KEY`
+  before stored login credentials (1.5.1). Because this provider resolves the key through AI SDK's
+  `loadApiKey` using `CURSOR_API_KEY` and passes `apiKey` explicitly, callers still configure
+  `apiKey` or `CURSOR_API_KEY`.
+- Separately, the local runtime filters a specific set of credential environment variable names
+  case-insensitively from child shell environments: `CURSOR_API_KEY`, `CURSOR_API_KEY_FILE`,
+  `CURSOR_AUTH_TOKEN`, `CURSOR_AUTH_TOKEN_FILE`, `CURSOR_SERVICE_ACCOUNT_KEY`,
+  `GROK_BUILD_API_KEY`, `GROK_BUILD_API_KEY_FILE`, `GROK_BUILD_AUTH_TOKEN`,
+  `GROK_BUILD_AUTH_TOKEN_FILE`, and `GROK_BUILD_SERVICE_ACCOUNT_KEY` (other `CURSOR_*` or
+  `GROK_BUILD_*` variables are not stripped).
+
+Other surface changes, none used by the provider:
+
+- `@cursor/sdk` drops `@bufbuild/protobuf`, `@connectrpc/connect`, and `@connectrpc/connect-web`
+  from its runtime `dependencies` (1.5.2), bundling them internally so only `@statsig/js-client`
+  remains as a runtime dependency. Peer (`zod`) and engine (`node >=22.13`) constraints are
+  unchanged.
+- `SDKAgent.resumeTurn?(options?: Omit<SendOptions, 'mode'>)` (1.5.4) continues an interrupted turn
+  from its last saved checkpoint without resending a prompt. The provider does not call it; an
+  injected agent's owner can.
+- `CursorConfigureOptions.local.diagnosticLogs` (1.5.1) enables `cursor-sdk`-prefixed stderr
+  diagnostics (off by default). The provider does not call `configureCursorSdk`.
+- `RunRecord.resume`, `FollowUpRunRecord.closedOrphanRunId`, `AgentRunStore.markRunStarting(..., { resume })`,
+  `LocalAgentRunDocument.resume`, and `CursorAgentPlatform.appendRunMessage(..., { idempotencyKey })`
+  (1.5.2 / 1.5.4) extend local store/platform plumbing; custom `local.store` passes through
+  unchanged.
+- `SDKAgentInfo` (`runtime: 'cloud'`) gains `env.id?: string` (1.5.1); the provider does not call
+  `Cursor.agents.get/list`.
 
 ## Related documents
 

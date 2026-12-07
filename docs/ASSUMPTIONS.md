@@ -57,6 +57,21 @@ callbacks still require their own target-environment live smoke.
 | **A-16** | Should a resumed conversation preserve its current mode when no mode is configured? | Yes. The provider omits `SendOptions.mode` unless the call or model explicitly configures it, matching the SDK's documented omit-to-preserve behavior.                                                             | Resume a plan-mode agent with and without explicit `mode: 'plan'` and verify the effective mode. |
 | **A-17** | Can `partial-tool-call` arrive before `tool-call-started` or after completion?      | Yes. Known but uncorrelated/late partial snapshots are dropped with one compatibility warning rather than failing the stream; unknown semantic event types still fail closed.                                      | Capture real partial/start/completion ordering for built-in, MCP, and custom tools.              |
 
+## SDK 1.5.5 triage without a live run (2026-12-07)
+
+The `1.5.5` pin on `main` was triaged from the published type declarations and bundles of `1.5.1`
+through `1.5.5`, with the mocked suite only. No live integration run has been made on `1.5.5`; the
+`1.5.0` results below are the latest live evidence. Still to confirm with a real key:
+
+- That `limits` (`maxSteps` / `maxOutputTokens`) enforces caps on an account with server access and
+  returns `status: 'error'` with `error.code === 'run_limit_reached'` while preserving prior text
+  and usage, and that accounts without access surface the server's refusal cleanly.
+- That `local.onMcpElicitation` surfaces MCP URL elicitation challenges and retries on accept.
+- That `local.loadParentRules: false` suppresses ancestor `AGENTS.md` loading for multi-root local
+  agents.
+- That `cloud.env.id` targets a saved cloud environment by ID and `mcpServers.*.skills` controls
+  local MCP skill capability advertisement.
+
 ## SDK 1.5.0 live validation (2026-11-25)
 
 The v7 (`1.0.5`) worktree passed all seven live integration tests on Node 24 with SDK `1.5.0` and

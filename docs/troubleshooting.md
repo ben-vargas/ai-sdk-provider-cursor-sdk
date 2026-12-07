@@ -77,8 +77,10 @@ this conflict non-retryable until the run becomes terminal.
 
 ## Wedged local run after a crash
 
-Cursor documents `local.force` as the recovery path when a crashed process leaves a persisted local
-run active. Set it for one call:
+Since `@cursor/sdk` `1.5.2`, a persisted local run whose host process has exited is closed
+automatically on `resume` and on the next `send`, so ordinary crashes recover without `localForce`.
+However, if the previous process exited after claiming a run but before starting it, or if you need
+to preempt a run whose owner process is still alive, set `localForce: true` for one call:
 
 ```ts
 const result = await generateText({
@@ -90,7 +92,7 @@ const result = await generateText({
 });
 ```
 
-This forwards `send({ local: { force: true } })`, expiring the stuck run before the new send. It is
+This forwards `send({ local: { force: true } })`, expiring the active run before the new send. It is
 local-only and should not be enabled on every call.
 
 ## Prompt history or system-message rejection
@@ -138,7 +140,7 @@ retryable protocol-consistency `APICallError`. This usually indicates drift in `
 Actions:
 
 1. Record `error.data`, especially code, request ID, operation, and prompt excerpt.
-2. Reproduce against the pinned `@cursor/sdk@1.5.0`.
+2. Reproduce against the pinned `@cursor/sdk@1.5.5`.
 3. Inspect the weekly canary against `@cursor/sdk@latest`.
 4. Update event handling and its compile-time drift guard before bumping the pin.
 
@@ -148,7 +150,7 @@ Settings and `providerOptions.cursor` are strict. Frequent causes:
 
 - both `local` and `cloud`;
 - more than one agent identity mode;
-- cloud plus local custom tools;
+- cloud plus local custom tools, `tools`, `disallowedTools`, or `limits`;
 - blank `agentId`;
 - `model`, `apiKey`, `agentId`, or creation-time `idempotencyKey` inside
   `sdkAgentOptions`;

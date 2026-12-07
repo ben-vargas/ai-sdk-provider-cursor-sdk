@@ -208,8 +208,9 @@ throws the original abort reason without calling `agent.send()`.
 This prevents unverified local checkpoint races and avoids ordinary same-provider cloud busy
 conflicts. A cloud agent may still report `agent_busy` when another process owns the active run.
 
-For a local agent left with a persisted active run after a process crash, use the one-call recovery
-option:
+Since `@cursor/sdk` `1.5.2`, ordinary exited-host local runs are closed automatically on `resume`
+and the next `send`. To recover a run whose host exited after claiming it but before starting it, or
+to preempt a run whose owner process is still alive, use the one-call option:
 
 ```ts
 providerOptions: { cursor: { agentId, localForce: true } }

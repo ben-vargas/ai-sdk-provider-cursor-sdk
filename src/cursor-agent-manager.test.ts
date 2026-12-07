@@ -47,6 +47,7 @@ describe('CursorAgentManager acquisition and ownership', () => {
     const manager = new CursorAgentManager(noopLogger);
     const customTool = { execute: vi.fn(() => 'ok') };
     const onConnectionStateChange = vi.fn();
+    const onMcpElicitation = vi.fn(async () => ({ action: 'decline' as const }));
     const sandboxOptions = { enabled: true, binaryPath: '/opt/cursor/cursorsandbox' };
     const scope = await manager.acquire(
       acquireOptions({
@@ -58,8 +59,10 @@ describe('CursorAgentManager acquisition and ownership', () => {
             cwd: '/repo',
             dirs: ['/extra'],
             autoReview: true,
+            loadParentRules: false,
             sandboxOptions,
             onConnectionStateChange,
+            onMcpElicitation,
           },
           customTools: { custom: customTool },
           tools: ['shell', 'read'],
@@ -86,8 +89,10 @@ describe('CursorAgentManager acquisition and ownership', () => {
         cwd: '/repo',
         dirs: ['/extra'],
         autoReview: true,
+        loadParentRules: false,
         sandboxOptions,
         onConnectionStateChange,
+        onMcpElicitation,
         customTools: { custom: customTool },
       },
       tools: ['shell', 'read'],
@@ -335,26 +340,88 @@ describe('CursorAgentManager acquisition and ownership', () => {
     }
   });
 
-  it('separates resumed handles by MCP sign-in handler and connection listener identity', () => {
+  it('separates resumed handles by MCP handlers, connection listener identity, and loadParentRules', () => {
     type ResumeLocal = NonNullable<CursorSettings['sdkAgentOptions']>['local'];
     const key = (local: ResumeLocal) =>
       resumeCacheKey('agent-shared', { sdkAgentOptions: { local } });
     const onMcpAuthRequest = async () => undefined;
+    const onMcpElicitation = async () => undefined;
     const onConnectionStateChange = () => undefined;
 
     expect(key({ onMcpAuthRequest })).toBe(key({ onMcpAuthRequest }));
     expect(key({ onMcpAuthRequest })).not.toBe(key({ onMcpAuthRequest: async () => undefined }));
     expect(key({ onMcpAuthRequest })).not.toBe(key({}));
 
+    expect(key({ onMcpElicitation })).toBe(key({ onMcpElicitation }));
+    expect(key({ onMcpElicitation })).not.toBe(key({ onMcpElicitation: async () => undefined }));
+    expect(key({ onMcpElicitation })).not.toBe(key({}));
+
     expect(key({ onConnectionStateChange })).toBe(key({ onConnectionStateChange }));
     expect(key({ onConnectionStateChange })).not.toBe(
       key({ onConnectionStateChange: () => undefined })
     );
     expect(key({ onConnectionStateChange })).not.toBe(key({}));
-    // Creation-time `settings.local` is not sent on resume, so its listener must not split handles.
-    expect(resumeCacheKey('agent-shared', { local: { onConnectionStateChange } })).toBe(
-      resumeCacheKey('agent-shared', {})
+
+    expect(key({ loadParentRules: false })).toBe(key({ loadParentRules: false }));
+    expect(key({ loadParentRules: false })).not.toBe(key({ loadParentRules: true }));
+    expect(key({ loadParentRules: false })).not.toBe(key({}));
+
+    // Creation-time `settings.local` is not sent on resume, so its options must not split handles.
+    expect(
+      resumeCacheKey('agent-shared', {
+        local: { onConnectionStateChange, onMcpElicitation, loadParentRules: false },
+      })
+    ).toBe(resumeCacheKey('agent-shared', {}));
+  });
+
+  it('resumes separate handles when effective mcpServers policy or membership changes', async () => {
+    const autoHandle = fakeAgent('agent-shared');
+    const disabledHandle = fakeAgent('agent-shared');
+    const removedHandle = fakeAgent('agent-shared');
+    mockAgentResume
+      .mockResolvedValueOnce(autoHandle)
+      .mockResolvedValueOnce(disabledHandle)
+      .mockResolvedValueOnce(removedHandle);
+    const manager = new CursorAgentManager(noopLogger);
+    const acquire = (settings: CursorSettings) =>
+      manager.acquire(acquireOptions({ callOptions: { agentId: 'agent-shared' }, settings }));
+
+    expect(
+      (await acquire({ mcpServers: { docs: { command: 'node', skills: 'auto' } } })).agent
+    ).toBe(autoHandle);
+    // Reordered keys produce the same canonical cache key and reuse the handle.
+    expect(
+      (await acquire({ mcpServers: { docs: { skills: 'auto', command: 'node' } } })).agent
+    ).toBe(autoHandle);
+    expect(
+      (await acquire({ mcpServers: { docs: { command: 'node', skills: 'disabled' } } })).agent
+    ).toBe(disabledHandle);
+    expect(
+      (
+        await acquire({
+          mcpServers: { docs: { command: 'node', skills: 'auto' } },
+          sdkAgentOptions: { mcpServers: undefined },
+        })
+      ).agent
+    ).toBe(removedHandle);
+    expect(mockAgentResume).toHaveBeenCalledTimes(3);
+    expect(
+      resumeCacheKey('agent-shared', {
+        mcpServers: { docs: { command: 'node', skills: 'auto' } },
+        sdkAgentOptions: { mcpServers: { docs: { command: 'node', skills: 'disabled' } } },
+      })
+    ).toBe(
+      resumeCacheKey('agent-shared', {
+        mcpServers: { docs: { command: 'node', skills: 'disabled' } },
+      })
     );
+    // Own `__proto__` server names must survive canonicalization rather than colliding with `{}`.
+    const protoMcpServers = JSON.parse('{"__proto__":{"command":"node"}}') as NonNullable<
+      CursorSettings['mcpServers']
+    >;
+    expect(
+      resumeCacheKey('agent-shared', { sdkAgentOptions: { mcpServers: protoMcpServers } })
+    ).not.toBe(resumeCacheKey('agent-shared', { sdkAgentOptions: { mcpServers: {} } }));
   });
 
   it('resumes a separate handle when host MCP bridge URLs change or are removed', async () => {

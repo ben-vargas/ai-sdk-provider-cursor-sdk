@@ -42,6 +42,7 @@ const settingsCoverage = {
   promptHistoryMode: 'flatten',
   systemMessageMode: 'prefix',
   modelParams: [{ id: 'fast', value: 'true' }],
+  limits: { maxSteps: 5, maxOutputTokens: 4096 },
   experimentalPreliminaryToolResults: true,
   sdkAgentOptions: { name: 'sdk name' },
   idempotencyKey: 'idempotency-1',
@@ -59,7 +60,7 @@ describe('cursorSettingsSchema', () => {
     });
   }
 
-  it('accepts both stdio and HTTP MCP server shapes', () => {
+  it('accepts both stdio and HTTP MCP server shapes, including skills mode', () => {
     expect(
       cursorSettingsSchema.safeParse({
         mcpServers: {
@@ -68,16 +69,33 @@ describe('cursorSettingsSchema', () => {
             args: ['server.mjs'],
             env: { TOKEN: 'secret' },
             cwd: '/repo',
+            skills: 'approve',
           },
           remote: {
             type: 'sse',
             url: 'https://example.test/mcp',
             headers: { Authorization: 'Bearer token' },
             auth: { CLIENT_ID: 'client', CLIENT_SECRET: 'secret', scopes: ['read'] },
+            skills: 'auto',
+          },
+          disabled: {
+            type: 'http',
+            url: 'https://example.test/other',
+            skills: 'disabled',
           },
         },
       }).success
     ).toBe(true);
+    expect(
+      cursorSettingsSchema.safeParse({
+        mcpServers: { bad: { command: 'node', skills: 'always' } },
+      }).success
+    ).toBe(false);
+    expect(
+      cursorSettingsSchema.safeParse({
+        mcpServers: { bad: { url: 'https://example.test/mcp', skills: 'always' } },
+      }).success
+    ).toBe(false);
   });
 
   it.each([
@@ -184,6 +202,102 @@ describe('cursorSettingsSchema', () => {
     ).toBe(false);
   });
 
+  it('accepts local.loadParentRules and local.onMcpElicitation and rejects invalid values', () => {
+    const onMcpElicitation = async () => ({ action: 'decline' as const });
+    const local: CursorLocalSettings = { loadParentRules: false, onMcpElicitation };
+    expect(cursorSettingsSchema.parse({ local }).local).toEqual(local);
+    expect(cursorSettingsSchema.safeParse({ local: { loadParentRules: 'no' } }).success).toBe(
+      false
+    );
+    expect(cursorSettingsSchema.safeParse({ local: { onMcpElicitation: true } }).success).toBe(
+      false
+    );
+  });
+
+  it('accepts cloud.env.id only for type cloud and rejects saved cloud envs combined with repos', () => {
+    expect(
+      cursorSettingsSchema.parse({ cloud: { env: { type: 'cloud', id: 'env-123' } } }).cloud?.env
+    ).toEqual({ type: 'cloud', id: 'env-123' });
+    expect(
+      cursorSettingsSchema.parse({
+        cloud: { env: { type: 'cloud', id: 'env-123', name: 'staging' } },
+      }).cloud?.env
+    ).toEqual({ type: 'cloud', id: 'env-123', name: 'staging' });
+    expect(
+      cursorSettingsSchema.safeParse({
+        cloud: { env: { type: 'cloud' }, repos: [{ url: 'https://example.test/repo' }] },
+      }).success
+    ).toBe(true);
+    expect(
+      cursorSettingsSchema.safeParse({
+        cloud: {
+          env: { type: 'pool', name: 'workers' },
+          repos: [{ url: 'https://example.test/repo' }],
+        },
+      }).success
+    ).toBe(true);
+    expect(
+      cursorSettingsSchema.safeParse({ cloud: { env: { type: 'machine', name: 'devbox' } } })
+        .success
+    ).toBe(true);
+    for (const cloud of [
+      { env: { type: 'pool', id: 'env-123' } },
+      { env: { type: 'machine', id: 'env-123' } },
+      { env: { type: 'cloud', id: 123 } },
+      { env: { type: 'cloud', id: 'env-123' }, repos: [{ url: 'https://example.test/repo' }] },
+      { env: { type: 'cloud', name: 'staging' }, repos: [{ url: 'https://example.test/repo' }] },
+    ]) {
+      expect(cursorSettingsSchema.safeParse({ cloud }).success).toBe(false);
+    }
+  });
+
+  it('validates local-only run limits on settings and rejects invalid bounds or cloud combos', () => {
+    for (const limits of [
+      { maxSteps: 1 },
+      { maxOutputTokens: 100 },
+      { maxSteps: 4_294_967_295, maxOutputTokens: Number.MAX_SAFE_INTEGER },
+    ]) {
+      expect(cursorSettingsSchema.parse({ limits }).limits).toEqual(limits);
+    }
+    expect(
+      cursorSettingsSchema.safeParse({ agent: fakeAgent, limits: { maxSteps: 2 } }).success
+    ).toBe(true);
+    // Inherited cloud defaults are ignored when a model explicitly targets a local resume ID or
+    // injected local agent, matching CursorAgentManager.acquire precedence.
+    expect(
+      cursorSettingsSchema.safeParse({
+        cloud: {},
+        agentId: 'local-id',
+        limits: { maxSteps: 1 },
+      }).success
+    ).toBe(true);
+    expect(
+      cursorSettingsSchema.safeParse({
+        cloud: {},
+        agent: fakeAgent,
+        limits: { maxSteps: 1 },
+      }).success
+    ).toBe(true);
+    for (const invalid of [
+      { limits: {} },
+      { limits: { maxSteps: 0 } },
+      { limits: { maxSteps: -1 } },
+      { limits: { maxSteps: 1.5 } },
+      { limits: { maxSteps: 4_294_967_296 } },
+      { limits: { maxOutputTokens: 0 } },
+      { limits: { maxOutputTokens: -10 } },
+      { limits: { maxOutputTokens: Number.MAX_SAFE_INTEGER + 1 } },
+      { limits: { maxSteps: 1, extra: 2 } },
+      { cloud: {}, limits: { maxSteps: 2 } },
+      { sdkAgentOptions: { cloud: {} }, limits: { maxSteps: 2 } },
+      { sdkAgentOptions: { cloud: {} }, agentId: 'local-id', limits: { maxSteps: 2 } },
+      { agentId: 'bc-cloud', limits: { maxSteps: 2 } },
+      { agent: { ...fakeAgent, agentId: 'bc-cloud' }, limits: { maxSteps: 2 } },
+    ]) {
+      expect(cursorSettingsSchema.safeParse(invalid).success).toBe(false);
+    }
+  });
+
   it('accepts a trusted sandbox helper path and still rejects unknown sandbox keys', () => {
     const local: CursorLocalSettings = {
       sandboxOptions: { enabled: true, binaryPath: '/opt/cursor/cursorsandbox' },
@@ -199,6 +313,22 @@ describe('cursorSettingsSchema', () => {
     ]) {
       expect(cursorSettingsSchema.safeParse({ local: { sandboxOptions } }).success).toBe(false);
     }
+  });
+
+  it('accepts string MCP server references on subagents and rejects inline MCP records', () => {
+    const validAgents: CursorSettings['agents'] = {
+      reviewer: { description: 'review', prompt: 'Review', mcpServers: ['docs'] },
+    };
+    expect(cursorSettingsSchema.safeParse({ agents: validAgents }).success).toBe(true);
+    const invalidAgents: CursorSettings['agents'] = {
+      reviewer: {
+        description: 'review',
+        prompt: 'Review',
+        // @ts-expect-error SDK custom subagents reject inline McpServerConfig entries at runtime.
+        mcpServers: [{ docs: { command: 'node', skills: 'disabled' } }],
+      },
+    };
+    expect(cursorSettingsSchema.safeParse({ agents: invalidAgents }).success).toBe(false);
   });
 
   it('accepts the SDK ModelSelection shape, including maxMode, for a subagent model', () => {
@@ -232,6 +362,7 @@ describe('cursorProviderOptionsSchema', () => {
         agentId: 'agent-call',
         mode: 'plan',
         modelParams: [{ id: 'fast', value: 'true' }],
+        limits: { maxSteps: 3, maxOutputTokens: 2048 },
         idempotencyKey: 'send-1',
         localForce: true,
       })
@@ -239,6 +370,7 @@ describe('cursorProviderOptionsSchema', () => {
       agentId: 'agent-call',
       mode: 'plan',
       modelParams: [{ id: 'fast', value: 'true' }],
+      limits: { maxSteps: 3, maxOutputTokens: 2048 },
       idempotencyKey: 'send-1',
       localForce: true,
     });
@@ -248,6 +380,9 @@ describe('cursorProviderOptionsSchema', () => {
     { agentId: '' },
     { mode: 'ask' },
     { modelParams: [{ id: 'fast', value: 1 }] },
+    { limits: {} },
+    { limits: { maxSteps: 0 } },
+    { limits: { maxOutputTokens: 1.5 } },
     { localForce: 'yes' },
     { extra: true },
   ])('rejects invalid per-call options %#', (value) => {

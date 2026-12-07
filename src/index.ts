@@ -3,10 +3,12 @@ export type { CursorProvider, CursorProviderSettings } from './cursor-provider.j
 export { CursorLanguageModel } from './cursor-language-model.js';
 
 export type {
+  CursorAgentDefinition,
   CursorModelId,
   CursorPromptHistoryMode,
   CursorProviderMetadata,
   CursorProviderOptions,
+  CursorRunLimits,
   CursorSettings,
   CursorSystemMessageMode,
   Logger,

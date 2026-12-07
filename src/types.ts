@@ -22,4 +22,9 @@ export interface CursorProviderMetadata {
 }
 
 export type { Logger } from './logger.js';
-export type { CursorProviderOptions, CursorSettings } from './settings.js';
+export type {
+  CursorAgentDefinition,
+  CursorProviderOptions,
+  CursorRunLimits,
+  CursorSettings,
+} from './settings.js';

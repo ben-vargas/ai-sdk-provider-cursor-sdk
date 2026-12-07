@@ -37,6 +37,25 @@ export type CursorLocalSettings = Omit<
   cwd?: string | string[];
 };
 
+/**
+ * Provider-facing subagent definition. `@cursor/sdk` types `mcpServers` as
+ * `Array<string | Record<string, McpServerConfig>>`, but its runtime converter
+ * rejects inline `McpServerConfig` objects and inherits the parent agent's
+ * `mcpServers` instead.
+ */
+export type CursorAgentDefinition = Omit<AgentDefinition, 'mcpServers'> & {
+  mcpServers?: string[];
+};
+
+/**
+ * JSON-compatible mirror of `@cursor/sdk`'s `RunLimits` so typed values satisfy
+ * AI SDK's `providerOptions` (`JSONObject`) constraint directly.
+ */
+export type CursorRunLimits = {
+  maxSteps?: number;
+  maxOutputTokens?: number;
+};
+
 export interface CursorSettings {
   apiKey?: string;
   agentId?: string;
@@ -54,10 +73,12 @@ export interface CursorSettings {
   cloud?: CloudAgentOptions;
   customTools?: Record<string, SDKCustomTool>;
   mcpServers?: Record<string, McpServerConfig>;
-  agents?: Record<string, AgentDefinition>;
+  agents?: Record<string, CursorAgentDefinition>;
   promptHistoryMode?: CursorPromptHistoryMode;
   systemMessageMode?: CursorSystemMessageMode;
   modelParams?: ModelParameterValue[];
+  /** Local-only, account-gated run caps (`maxSteps` / `maxOutputTokens`). Replaced as a whole per call by `providerOptions.cursor.limits`. */
+  limits?: CursorRunLimits;
   experimentalPreliminaryToolResults?: boolean;
   sdkAgentOptions?: Partial<Omit<AgentOptions, 'model' | 'apiKey' | 'agentId' | 'idempotencyKey'>>;
   idempotencyKey?: string;
@@ -68,12 +89,34 @@ export interface CursorSettings {
   onRunCreated?: (run: Run) => void;
 }
 
-export interface CursorProviderOptions {
+export type CursorProviderOptions = {
   agentId?: string;
   mode?: 'agent' | 'plan';
-  modelParams?: ModelParameterValue[];
+  modelParams?: Array<{ id: string; value: string }>;
+  limits?: CursorRunLimits;
   idempotencyKey?: string;
   localForce?: boolean;
+};
+
+/**
+ * Whether `limits` would target a cloud agent under `CursorAgentManager.acquire`
+ * precedence: explicit resume ignores `settings.cloud` and `settings.agent`
+ * (forwarding only `sdkAgentOptions`), injected agents ignore `settings.cloud`,
+ * and newly created agents follow the merged `settings`/`sdkAgentOptions` runtime.
+ */
+export function isCloudLimitTarget(
+  settings: Pick<CursorSettings, 'agentId' | 'agent' | 'cloud' | 'sdkAgentOptions'>,
+  callAgentId?: string
+): boolean {
+  const resumeId = callAgentId ?? settings.agentId;
+  if (resumeId !== undefined) {
+    return resumeId.startsWith('bc-') || Boolean(settings.sdkAgentOptions?.cloud);
+  }
+  if (settings.agent !== undefined) {
+    return settings.agent.agentId.startsWith('bc-');
+  }
+  const effective = { ...settings, ...settings.sdkAgentOptions };
+  return Boolean(effective.cloud);
 }
 
 const loggerSchema = z.custom<Logger>(
@@ -108,6 +151,8 @@ const customToolSchema = z.custom<SDKCustomTool>(
 
 const customToolsSchema = z.record(z.string(), customToolSchema);
 
+const mcpSkillsModeSchema = z.enum(['approve', 'auto', 'disabled']);
+
 const mcpServerSchema = z.union([
   z
     .object({
@@ -116,6 +161,7 @@ const mcpServerSchema = z.union([
       args: z.array(z.string()).optional(),
       env: z.record(z.string(), z.string()).optional(),
       cwd: z.string().optional(),
+      skills: mcpSkillsModeSchema.optional(),
     })
     .strict(),
   z
@@ -131,6 +177,7 @@ const mcpServerSchema = z.union([
         })
         .strict()
         .optional(),
+      skills: mcpSkillsModeSchema.optional(),
     })
     .strict(),
 ]);
@@ -151,7 +198,9 @@ const agentDefinitionSchema = z
           .strict(),
       ])
       .optional(),
-    mcpServers: z.array(z.union([z.string(), z.record(z.string(), mcpServerSchema)])).optional(),
+    // SDK custom subagents reject inline McpServerConfig entries at runtime; only string references
+    // to parent `mcpServers` entries are supported.
+    mcpServers: z.array(z.string()).optional(),
   })
   .strict();
 
@@ -167,6 +216,7 @@ const localOptionsSchema = z
     settingSources: z
       .array(z.enum(['project', 'user', 'team', 'mdm', 'plugins', 'all']))
       .optional(),
+    loadParentRules: z.boolean().optional(),
     sandboxOptions: z
       .object({ enabled: z.boolean(), binaryPath: z.string().optional() })
       .strict()
@@ -178,17 +228,50 @@ const localOptionsSchema = z
         NonNullable<LocalAgentOptions['onConnectionStateChange']>
       >((value) => typeof value === 'function')
       .optional(),
+    onMcpElicitation: z
+      .custom<
+        NonNullable<LocalAgentOptions['onMcpElicitation']>
+      >((value) => typeof value === 'function')
+      .optional(),
   })
   .strict();
+
+const runLimitsSchema = z
+  .object({
+    // Match the SDK's `validateRunLimits` bounds: uint32 for maxSteps, safe integer for maxOutputTokens.
+    maxSteps: z.number().int().positive().max(4_294_967_295).optional(),
+    maxOutputTokens: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
+  })
+  .strict()
+  .refine(
+    (value) => value.maxSteps !== undefined || value.maxOutputTokens !== undefined,
+    'limits must set at least one of maxSteps or maxOutputTokens'
+  );
 
 const cloudOptionsSchema = z
   .object({
     env: z
-      .object({
-        type: z.enum(['cloud', 'pool', 'machine']),
-        name: z.string().optional(),
-      })
-      .strict()
+      .discriminatedUnion('type', [
+        z
+          .object({
+            type: z.literal('cloud'),
+            id: z.string().optional(),
+            name: z.string().optional(),
+          })
+          .strict(),
+        z
+          .object({
+            type: z.literal('pool'),
+            name: z.string().optional(),
+          })
+          .strict(),
+        z
+          .object({
+            type: z.literal('machine'),
+            name: z.string().optional(),
+          })
+          .strict(),
+      ])
       .optional(),
     repos: z
       .array(
@@ -209,7 +292,21 @@ const cloudOptionsSchema = z
     metadata: z.record(z.string(), z.string()).optional(),
     agentServeAgent: z.string().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((cloud, context) => {
+    if (
+      cloud.env?.type === 'cloud' &&
+      (cloud.env.id !== undefined || cloud.env.name !== undefined) &&
+      cloud.repos !== undefined &&
+      cloud.repos.length > 0
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: ['repos'],
+        message: 'cloud.env.id and cloud.env.name cannot be combined with cloud.repos',
+      });
+    }
+  });
 
 const managedAgentOptionKeys = ['model', 'apiKey', 'agentId', 'idempotencyKey'] as const;
 
@@ -238,6 +335,7 @@ export const cursorSettingsSchema: z.ZodType<CursorSettings> = z
     promptHistoryMode: z.enum(['reject', 'ignore', 'flatten']).optional(),
     systemMessageMode: z.enum(['reject', 'ignore', 'prefix']).optional(),
     modelParams: z.array(modelParameterSchema).optional(),
+    limits: runLimitsSchema.optional(),
     experimentalPreliminaryToolResults: z.boolean().optional(),
     sdkAgentOptions: z.record(z.string(), z.unknown()).optional(),
     idempotencyKey: z.string().optional(),
@@ -316,6 +414,13 @@ export const cursorSettingsSchema: z.ZodType<CursorSettings> = z
         });
       }
     }
+    if (settings.limits !== undefined && isCloudLimitTarget(settings)) {
+      context.addIssue({
+        code: 'custom',
+        path: ['limits'],
+        message: 'limits is supported only by local Cursor agents',
+      });
+    }
     for (const key of managedAgentOptionKeys) {
       if (sdkAgentOptions && key in sdkAgentOptions) {
         context.addIssue({
@@ -332,6 +437,7 @@ export const cursorProviderOptionsSchema: z.ZodType<CursorProviderOptions> = z
     agentId: z.string().trim().min(1).optional(),
     mode: z.enum(['agent', 'plan']).optional(),
     modelParams: z.array(modelParameterSchema).optional(),
+    limits: runLimitsSchema.optional(),
     idempotencyKey: z.string().optional(),
     localForce: z.boolean().optional(),
   })
