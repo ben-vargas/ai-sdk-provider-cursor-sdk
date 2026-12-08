@@ -167,6 +167,7 @@ describe('CursorLanguageModel streaming and generation', () => {
     const languageModel = model(agent, {
       mode: 'plan',
       modelParams: [{ id: 'fast', value: 'false' }],
+      limits: { maxSteps: 10 },
       idempotencyKey: 'settings-key',
     });
     const overrides = {
@@ -174,6 +175,7 @@ describe('CursorLanguageModel streaming and generation', () => {
         cursor: {
           mode: 'agent',
           modelParams: [{ id: 'fast', value: 'true' }],
+          limits: { maxSteps: 2, maxOutputTokens: 1024 },
           idempotencyKey: 'call-key',
           localForce: true,
         },
@@ -186,6 +188,7 @@ describe('CursorLanguageModel streaming and generation', () => {
       expect(sent.options).toMatchObject({
         model: { id: 'composer-2.5', params: [{ id: 'fast', value: 'true' }] },
         mode: 'agent',
+        limits: { maxSteps: 2, maxOutputTokens: 1024 },
         idempotencyKey: 'call-key',
         local: { force: true },
         onDelta: expect.any(Function),
@@ -201,15 +204,183 @@ describe('CursorLanguageModel streaming and generation', () => {
     await model(agent, {
       mode: 'plan',
       modelParams: [{ id: 'fast', value: 'settings' }],
+      limits: { maxSteps: 4 },
       idempotencyKey: 'settings-key',
     }).doGenerate(callOptions());
 
     expect(agent.sent[0]?.options).toMatchObject({
       model: { id: 'composer-2.5', params: [{ id: 'fast', value: 'settings' }] },
       mode: 'plan',
+      limits: { maxSteps: 4 },
       idempotencyKey: 'settings-key',
     });
     expect(agent.sent[0]?.options).not.toHaveProperty('local');
+  });
+
+  it('omits limits and does not map AI SDK maxOutputTokens to send limits', async () => {
+    const agent = new FakeSDKAgent(loadDeltaFixture('text-only'));
+    const result = await model(agent).doGenerate(callOptions({ maxOutputTokens: 256 }));
+    expect(agent.sent[0]?.options).not.toHaveProperty('limits');
+    expect(result.warnings).toContainEqual(
+      expect.objectContaining({ type: 'unsupported', feature: 'maxOutputTokens' })
+    );
+  });
+
+  it('rejects per-call or inherited limits against cloud runtimes before acquiring an agent', async () => {
+    const cloudModel = new CursorLanguageModel({
+      id: 'composer-2.5',
+      settings: { apiKey: 'test-key', cloud: {} },
+      agentManager: new CursorAgentManager(noopLogger),
+      logger: noopLogger,
+    });
+    await expect(
+      cloudModel.doStream(callOptions({ providerOptions: { cursor: { limits: { maxSteps: 2 } } } }))
+    ).rejects.toThrow('limits is supported only by local Cursor agents');
+
+    const escapeCloudModel = new CursorLanguageModel({
+      id: 'composer-2.5',
+      settings: { apiKey: 'test-key', sdkAgentOptions: { cloud: {} } },
+      agentManager: new CursorAgentManager(noopLogger),
+      logger: noopLogger,
+    });
+    await expect(
+      escapeCloudModel.doStream(
+        callOptions({ providerOptions: { cursor: { limits: { maxSteps: 2 } } } })
+      )
+    ).rejects.toThrow('limits is supported only by local Cursor agents');
+    await expect(
+      escapeCloudModel.doStream(
+        callOptions({
+          providerOptions: { cursor: { agentId: 'agent-local', limits: { maxSteps: 2 } } },
+        })
+      )
+    ).rejects.toThrow('limits is supported only by local Cursor agents');
+
+    const injectedCloudAgent = new FakeSDKAgent(loadDeltaFixture('text-only'), {}, 'bc-injected');
+    const injectedCloudModel = new CursorLanguageModel({
+      id: 'composer-2.5',
+      settings: { apiKey: 'test-key', agent: injectedCloudAgent },
+      agentManager: new CursorAgentManager(noopLogger),
+      logger: noopLogger,
+    });
+    await expect(
+      injectedCloudModel.doStream(
+        callOptions({ providerOptions: { cursor: { limits: { maxSteps: 2 } } } })
+      )
+    ).rejects.toThrow('limits is supported only by local Cursor agents');
+
+    const localWithLimits = new CursorLanguageModel({
+      id: 'composer-2.5',
+      settings: { apiKey: 'test-key', limits: { maxSteps: 2 } },
+      agentManager: new CursorAgentManager(noopLogger),
+      logger: noopLogger,
+    });
+    await expect(
+      localWithLimits.doStream(callOptions({ providerOptions: { cursor: { agentId: 'bc-123' } } }))
+    ).rejects.toThrow('limits is supported only by local Cursor agents');
+    expect(mockAgentCreate).not.toHaveBeenCalled();
+    expect(mockAgentResume).not.toHaveBeenCalled();
+  });
+
+  it('allows per-call limits when a call-level local agentId overrides cloud settings or an injected cloud agent', async () => {
+    const resumedLocal = new FakeSDKAgent(loadDeltaFixture('text-only'), {}, 'agent-local');
+    mockAgentResume.mockResolvedValue(resumedLocal);
+
+    const cloudModel = new CursorLanguageModel({
+      id: 'composer-2.5',
+      settings: { apiKey: 'test-key', cloud: {} },
+      agentManager: new CursorAgentManager(noopLogger),
+      logger: noopLogger,
+    });
+    await cloudModel.doGenerate(
+      callOptions({
+        providerOptions: { cursor: { agentId: 'agent-local', limits: { maxSteps: 1 } } },
+      })
+    );
+
+    const injectedCloudModel = new CursorLanguageModel({
+      id: 'composer-2.5',
+      settings: {
+        apiKey: 'test-key',
+        agent: new FakeSDKAgent(loadDeltaFixture('text-only'), {}, 'bc-injected'),
+      },
+      agentManager: new CursorAgentManager(noopLogger),
+      logger: noopLogger,
+    });
+    await injectedCloudModel.doGenerate(
+      callOptions({
+        providerOptions: { cursor: { agentId: 'agent-local', limits: { maxSteps: 2 } } },
+      })
+    );
+
+    expect(mockAgentResume).toHaveBeenCalledTimes(2);
+    expect(resumedLocal.sent.map((entry) => entry.options?.limits)).toEqual([
+      { maxSteps: 1 },
+      { maxSteps: 2 },
+    ]);
+  });
+
+  it('emits non-retryable run_limit_reached error in doStream and rejects in doGenerate while notifying onRunResult', async () => {
+    const limitFixture = {
+      description: 'run stopped at step limit',
+      events: [{ update: { type: 'text-delta' as const, text: 'partial progress' } }],
+      result: {
+        id: 'run-limit',
+        requestId: 'req-limit',
+        status: 'error' as const,
+        result: 'partial progress',
+        error: {
+          code: 'run_limit_reached',
+          message: 'Run stopped at its step limit (maxSteps: 1) after 1 model calls.',
+        },
+        usage: {
+          inputTokens: 10,
+          outputTokens: 5,
+          totalTokens: 15,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+        },
+      },
+    };
+    const streamAgent = new FakeSDKAgent(limitFixture);
+    const { stream } = await model(streamAgent, { limits: { maxSteps: 1 } }).doStream(
+      callOptions()
+    );
+    const parts = await collect(stream);
+    expect(parts.filter((part) => part.type === 'text-delta')).toEqual([
+      expect.objectContaining({ delta: 'partial progress' }),
+    ]);
+    expect(parts.find((part) => part.type === 'error')).toMatchObject({
+      type: 'error',
+      error: expect.objectContaining({
+        isRetryable: false,
+        data: expect.objectContaining({ code: 'run_limit_reached' }),
+      }),
+    });
+    expect(parts.at(-1)).toMatchObject({
+      type: 'finish',
+      finishReason: { unified: 'error', raw: 'run_limit_reached' },
+      usage: {
+        inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+        outputTokens: { total: 5 },
+      },
+    });
+
+    const onRunResult = vi.fn();
+    const generateAgent = new FakeSDKAgent(limitFixture);
+    await expect(
+      model(generateAgent, { limits: { maxSteps: 1 }, onRunResult }).doGenerate(callOptions())
+    ).rejects.toMatchObject({
+      isRetryable: false,
+      data: expect.objectContaining({ code: 'run_limit_reached' }),
+    });
+    expect(onRunResult).toHaveBeenCalledWith(
+      expect.objectContaining({
+        status: 'error',
+        result: 'partial progress',
+        usage: limitFixture.result.usage,
+      })
+    );
   });
 
   it('omits mode when neither call options nor model settings configure it', async () => {

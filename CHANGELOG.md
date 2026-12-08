@@ -7,6 +7,62 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.7] - 2026-12-08
+
+### Added
+
+- Support explicit local run caps via `settings.limits` and per-call
+  `providerOptions.cursor.limits` (`{ maxSteps?, maxOutputTokens? }`, new in `@cursor/sdk` `1.5.4`),
+  plus the JSON-compatible `CursorRunLimits` type (and JSON-compatible `CursorProviderOptions`
+  type) so typed values satisfy AI SDK's `providerOptions` directly. Validated strictly to match the
+  SDK bounds, rejected on cloud runtimes and `bc-` cloud agent IDs, and kept separate from AI SDK's
+  single-call `maxOutputTokens` (which remains ignored with a warning because Cursor's run limits
+  are local-only, account-gated, and checked after each model call). When a cap stops another model
+  call, `generateText` rejects with a non-retryable `APICallError` (`data.code === 'run_limit_reached'`);
+  use `streamText` or `settings.onRunResult` to retain prior text and usage.
+- Support `local.loadParentRules` (new in `@cursor/sdk` `1.5.4`) to control ancestor `AGENTS.md`
+  loading for multi-root local agents with extra `dirs`. Passed at creation; on `agentId` resume,
+  pass it through `sdkAgentOptions.local`.
+- Support `local.onMcpElicitation` (new in `@cursor/sdk` `1.5.5`) for handling local MCP
+  `elicitation/create` (`mode: 'url'`) challenges. Passed at creation; on `agentId` resume, pass it
+  through `sdkAgentOptions.local`.
+- Accept `cloud.env.id` on `type: 'cloud'` environments (`@cursor/sdk` `1.5.1`) and
+  `mcpServers.*.skills` (`'approve' | 'auto' | 'disabled'`, `@cursor/sdk` `1.5.4`) on both stdio
+  and HTTP/SSE top-level `mcpServers` configs. Both are nested inside already-mapped strict schemas
+  and would otherwise have been rejected at validation time.
+
+### Changed
+
+- Pin `@cursor/sdk` from `1.5.0` to `1.5.5` (#28). `@cursor/sdk` `1.5.2` drops
+  `@bufbuild/protobuf`, `@connectrpc/connect`, and `@connectrpc/connect-web` from its runtime
+  dependencies (bundling them internally); peer and Node engine requirements are unchanged. Verified
+  live against `@cursor/sdk` `1.5.5`: all 7 live integration tests, all 15 end-user local examples,
+  `limits` (`maxSteps: 1` and `maxOutputTokens: 1`, confirming `run_limit_reached`), and A/B
+  `local.loadParentRules` suppression (`true` vs `false` in a Git multi-root fixture) passed; see
+  the gap analysis and assumptions register for remaining live-only surfaces.
+- Classify the per-send `local.onMcpElicitation` replacement on `LocalSendOptions` as
+  known-excluded in the SDK drift guard (the provider maps only `force` per call).
+- Reject inline `McpServerConfig` records in `agents.*.mcpServers` at both the type level
+  (`CursorAgentDefinition`) and settings validation to match `@cursor/sdk`'s runtime contract
+  (custom subagents accept string references only and inherit the parent agent's `mcpServers`
+  config, including `skills`), and reject saved cloud environments (`cloud.env` with `type: 'cloud'`
+  and `id` or `name`) combined with non-empty `cloud.repos`.
+- Key resumed handles by the effective `mcpServers` configuration (including `skills` policy and
+  server removals, respecting `sdkAgentOptions.mcpServers` precedence),
+  `sdkAgentOptions.local.onMcpElicitation` function identity, and
+  `sdkAgentOptions.local.loadParentRules` value.
+- Map `RunLimitReachedError` and terminal `run_limit_reached` run errors as non-retryable
+  `APICallError`s with `data.code === 'run_limit_reached'`. `RateLimitError.rateLimit` (new in
+  `1.5.2`) stays readable on the mapped error's `cause`.
+- Extend the SDK drift guard to check nested `RunLimits`, `McpServerConfig` (transport union
+  exhaustiveness, transport discriminators, `auth` keys, `skills`, and both transport branches),
+  `McpSkillsMode`, and `CloudAgentOptions['env']` variants and keys in both directions.
+
+### Fixed
+
+- Prompt `examples/images.ts` to answer visually without running tools so `grok-4.7` compares the
+  bundled PNG directly instead of running multi-step shell pixel-counting commands.
+
 ## [1.0.6] - 2026-11-25
 
 ### Changed

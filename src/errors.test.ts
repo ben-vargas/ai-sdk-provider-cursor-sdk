@@ -8,6 +8,8 @@ import {
   IntegrationNotConnectedError,
   NetworkError,
   RateLimitError,
+  RUN_LIMIT_REACHED_CODE,
+  RunLimitReachedError,
   UnknownAgentError,
   UnsupportedRunOperationError,
 } from '@cursor/sdk';
@@ -153,6 +155,33 @@ describe('mapCursorError', () => {
     });
   });
 
+  it('preserves RateLimitError.rateLimit on the mapped error cause', () => {
+    const source = new RateLimitError('limited', {
+      code: 'rate_limit',
+      status: 429,
+      rateLimit: { limit: 100, remaining: 0, reset: 1_700_000_000 },
+    });
+    const mapped = mapCursorError(source, context());
+    expect(APICallError.isInstance(mapped)).toBe(true);
+    expect(mapped).toMatchObject({ isRetryable: true, statusCode: 429, cause: source });
+    expect((mapped.cause as RateLimitError).rateLimit).toEqual({
+      limit: 100,
+      remaining: 0,
+      reset: 1_700_000_000,
+    });
+  });
+
+  it('maps RunLimitReachedError as non-retryable with run_limit_reached code', () => {
+    const source = new RunLimitReachedError('Run stopped at its step limit (maxSteps: 1).');
+    const mapped = mapCursorError(source, context());
+    expect(mapped).toMatchObject({
+      message: 'Run stopped at its step limit (maxSteps: 1).',
+      isRetryable: false,
+      cause: source,
+      data: { code: RUN_LIMIT_REACHED_CODE },
+    });
+  });
+
   it.each([
     new UnsupportedRunOperationError('wait', 'not available'),
     new ConfigurationError('bad config', { status: 400 }),
@@ -193,6 +222,7 @@ describe('createRunError', () => {
     ['rate_limit', true],
     ['overloaded', true],
     ['network_timeout', true],
+    [RUN_LIMIT_REACHED_CODE, false],
     ['policy_denied', false],
     [undefined, false],
   ] as const)('maps run error code %s retryability to %s', (code, isRetryable) => {

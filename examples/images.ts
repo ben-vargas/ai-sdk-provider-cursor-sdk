@@ -49,7 +49,7 @@ async function main(): Promise<void> {
           content: [
             {
               type: 'text',
-              text: 'Identify the largest shape in this image, name its color, and compare its size with the other shapes.',
+              text: 'Answer visually from the image alone without running tools: identify the largest shape in this image, name its color, and compare its size with the other shapes.',
             },
             {
               type: 'file',

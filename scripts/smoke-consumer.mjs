@@ -74,13 +74,30 @@ try {
     join(temporaryDirectory, 'index.ts'),
     `
       import { generateText } from 'ai';
-      import { createCursor, type CursorProviderOptions } from 'ai-sdk-provider-cursor-sdk';
-      const options: CursorProviderOptions = { mode: 'agent' };
+      import {
+        createCursor,
+        type CursorProviderOptions,
+        type CursorRunLimits,
+      } from 'ai-sdk-provider-cursor-sdk';
+      const limits: CursorRunLimits = { maxSteps: 3, maxOutputTokens: 1024 };
+      const options: CursorProviderOptions = {
+        mode: 'agent',
+        modelParams: [{ id: 'fast', value: 'true' }],
+        limits,
+      };
       const model = createCursor()('auto');
-      const pending = generateText({ model, prompt: 'type-only smoke' });
-      void options;
-      void model;
-      void pending;
+      const pendingWithOptions = generateText({
+        model,
+        prompt: 'type-only smoke',
+        providerOptions: { cursor: options },
+      });
+      const pendingWithLimits = generateText({
+        model,
+        prompt: 'type-only smoke',
+        providerOptions: { cursor: { limits } },
+      });
+      void pendingWithOptions;
+      void pendingWithLimits;
     `
   );
   writeFileSync(

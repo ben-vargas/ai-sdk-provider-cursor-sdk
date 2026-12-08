@@ -20,7 +20,7 @@ AI SDK v7 primitives.
 
 | Provider | AI SDK                 | Cursor SDK          | Branch      | npm tag     |
 | -------- | ---------------------- | ------------------- | ----------- | ----------- |
-| `1.x`    | v7 (`LanguageModelV4`) | `@cursor/sdk@1.5.0` | `main`      | `latest`    |
+| `1.x`    | v7 (`LanguageModelV4`) | `@cursor/sdk@1.5.5` | `main`      | `latest`    |
 | `0.x`    | v6 (`LanguageModelV3`) | `@cursor/sdk@1.4.0` | `ai-sdk-v6` | `ai-sdk-v6` |
 
 The `main` branch and `latest` npm tag target AI SDK v7. The `ai-sdk-v6` branch and matching npm
@@ -231,34 +231,35 @@ Cloud run metadata may include repository branch and PR information under
 `createCursor({ defaultSettings })` provides defaults for every model. Per-model settings win by
 top-level key; nested objects are shallow-replaced, not deep-merged.
 
-| Setting                              | Type                                | Default          | Behavior                                                                      |
-| ------------------------------------ | ----------------------------------- | ---------------- | ----------------------------------------------------------------------------- |
-| `apiKey`                             | `string`                            | `CURSOR_API_KEY` | Per-model key override                                                        |
-| `agentId`                            | `string`                            | —                | Resume an existing local or cloud agent                                       |
-| `agent`                              | `SDKAgent`                          | —                | Use a caller-owned agent; never closed by the provider                        |
-| `createNewAgentPerCall`              | `boolean`                           | `false`          | Create and close a fresh agent for each call                                  |
-| `agentName`                          | `string`                            | SDK-generated    | Dashboard-visible name                                                        |
-| `teamId`                             | `number`                            | Account default  | Team to attribute requests to; sent on create and every resume                |
-| `mode`                               | `'agent' \| 'plan'`                 | `'agent'`        | New-agent mode; omitted sends preserve an existing agent's mode               |
-| `local`                              | `LocalAgentOptions`                 | `{}`             | Local runtime; `dirs` for extra roots; `cwd` arrays migrate to `cwd` + `dirs` |
-| `cloud`                              | `CloudAgentOptions`                 | —                | Cloud runtime, including `metadata` and `openAsCursorGithubApp`               |
-| `tools`                              | `ToolName[]`                        | —                | Local built-in tool allow-list; re-passed on resume                           |
-| `disallowedTools`                    | `ToolName[]`                        | —                | Local built-in tool deny-list; re-passed on resume                            |
-| `customTools`                        | `Record<string, SDKCustomTool>`     | —                | Shorthand for local custom tools                                              |
-| `mcpServers`                         | `Record<string, McpServerConfig>`   | —                | Creation/resume-time inline MCP servers                                       |
-| `agents`                             | `Record<string, AgentDefinition>`   | —                | Inline Cursor subagents                                                       |
-| `promptHistoryMode`                  | `'reject' \| 'ignore' \| 'flatten'` | `'reject'`       | Arbitrary-history policy                                                      |
-| `systemPrompt`                       | `string`                            | unset            | Explicit local Cursor harness replacement; requires server access             |
-| `systemMessageMode`                  | `'reject' \| 'ignore' \| 'prefix'`  | `'reject'`       | System-message policy                                                         |
-| `modelParams`                        | `{ id: string; value: string }[]`   | —                | Cursor model parameters                                                       |
-| `experimentalPreliminaryToolResults` | `boolean`                           | `false`          | Opt in to early, snapshot-based tool visibility                               |
-| `sdkAgentOptions`                    | `Partial<AgentOptions>`             | —                | Creation/resume escape hatch; managed keys are rejected                       |
-| `idempotencyKey`                     | `string`                            | —                | Default send-level idempotency key                                            |
-| `logger`                             | `Logger \| false`                   | console-backed   | Model diagnostics or disabled logging                                         |
-| `verbose`                            | `boolean`                           | `false`          | Enable debug/info diagnostics                                                 |
-| `onDeltaEvent`                       | callback                            | —                | Observe each raw Cursor delta before normalization                            |
-| `onRunCreated`                       | callback                            | —                | Receive the live `Run` handle                                                 |
-| `onRunResult`                        | callback                            | —                | Receive the terminal `RunResult`                                              |
+| Setting                              | Type                                    | Default          | Behavior                                                                      |
+| ------------------------------------ | --------------------------------------- | ---------------- | ----------------------------------------------------------------------------- |
+| `apiKey`                             | `string`                                | `CURSOR_API_KEY` | Per-model key override                                                        |
+| `agentId`                            | `string`                                | —                | Resume an existing local or cloud agent                                       |
+| `agent`                              | `SDKAgent`                              | —                | Use a caller-owned agent; never closed by the provider                        |
+| `createNewAgentPerCall`              | `boolean`                               | `false`          | Create and close a fresh agent for each call                                  |
+| `agentName`                          | `string`                                | SDK-generated    | Dashboard-visible name                                                        |
+| `teamId`                             | `number`                                | Account default  | Team to attribute requests to; sent on create and every resume                |
+| `mode`                               | `'agent' \| 'plan'`                     | `'agent'`        | New-agent mode; omitted sends preserve an existing agent's mode               |
+| `local`                              | `LocalAgentOptions`                     | `{}`             | Local runtime; `dirs` for extra roots; `cwd` arrays migrate to `cwd` + `dirs` |
+| `cloud`                              | `CloudAgentOptions`                     | —                | Cloud runtime, including `metadata` and `openAsCursorGithubApp`               |
+| `tools`                              | `ToolName[]`                            | —                | Local built-in tool allow-list; re-passed on resume                           |
+| `disallowedTools`                    | `ToolName[]`                            | —                | Local built-in tool deny-list; re-passed on resume                            |
+| `customTools`                        | `Record<string, SDKCustomTool>`         | —                | Shorthand for local custom tools                                              |
+| `mcpServers`                         | `Record<string, McpServerConfig>`       | —                | Creation/resume-time inline MCP servers                                       |
+| `agents`                             | `Record<string, CursorAgentDefinition>` | —                | Inline Cursor subagents (string `mcpServers` references only)                 |
+| `promptHistoryMode`                  | `'reject' \| 'ignore' \| 'flatten'`     | `'reject'`       | Arbitrary-history policy                                                      |
+| `systemPrompt`                       | `string`                                | unset            | Explicit local Cursor harness replacement; requires server access             |
+| `systemMessageMode`                  | `'reject' \| 'ignore' \| 'prefix'`      | `'reject'`       | System-message policy                                                         |
+| `modelParams`                        | `{ id: string; value: string }[]`       | —                | Cursor model parameters                                                       |
+| `limits`                             | `CursorRunLimits`                       | —                | Default local-only, account-gated run caps (`maxSteps` / `maxOutputTokens`)   |
+| `experimentalPreliminaryToolResults` | `boolean`                               | `false`          | Opt in to early, snapshot-based tool visibility                               |
+| `sdkAgentOptions`                    | `Partial<AgentOptions>`                 | —                | Creation/resume escape hatch; managed keys are rejected                       |
+| `idempotencyKey`                     | `string`                                | —                | Default send-level idempotency key                                            |
+| `logger`                             | `Logger \| false`                       | console-backed   | Model diagnostics or disabled logging                                         |
+| `verbose`                            | `boolean`                               | `false`          | Enable debug/info diagnostics                                                 |
+| `onDeltaEvent`                       | callback                                | —                | Observe each raw Cursor delta before normalization                            |
+| `onRunCreated`                       | callback                                | —                | Receive the live `Run` handle                                                 |
+| `onRunResult`                        | callback                                | —                | Receive the terminal `RunResult`                                              |
 
 The `sdkAgentOptions` keys `model`, `apiKey`, `agentId`, and creation-time `idempotencyKey` are
 provider-managed and rejected. See the full [configuration reference](docs/configuration.md).
@@ -281,13 +282,14 @@ const result = await generateText({
 });
 ```
 
-| Option           | Behavior                                              |
-| ---------------- | ----------------------------------------------------- |
-| `agentId`        | Resume target for this call; overrides model settings |
-| `mode`           | Per-call `'agent'`/`'plan'` override                  |
-| `modelParams`    | Per-call model parameter override                     |
-| `idempotencyKey` | Per-call `SendOptions.idempotencyKey`                 |
-| `localForce`     | Local-only recovery for a stuck persisted run         |
+| Option           | Behavior                                                                                                 |
+| ---------------- | -------------------------------------------------------------------------------------------------------- |
+| `agentId`        | Resume target for this call; overrides model settings                                                    |
+| `mode`           | Per-call `'agent'`/`'plan'` override                                                                     |
+| `modelParams`    | Per-call model parameter override                                                                        |
+| `limits`         | Per-call local-only, account-gated run caps (`maxSteps` / `maxOutputTokens`); replaces `settings.limits` |
+| `idempotencyKey` | Per-call `SendOptions.idempotencyKey`                                                                    |
+| `localForce`     | Preempt a live local run or recover a run whose host exited after claiming but before starting it        |
 
 Unknown keys are rejected before an SDK call starts.
 
@@ -315,7 +317,7 @@ console.log(result.output);
 - System-role semantics are unavailable; `prefix` and `ignore` are explicit lossy policies.
 - Arbitrary role history cannot be imported natively; use Cursor sessions.
 - AI SDK application-executed tools and tool choice cannot be bridged.
-- Sampling controls, stop sequences, seeds, and maximum output-token caps are ignored with warnings.
+- Sampling controls, stop sequences, seeds, and single-call `maxOutputTokens` are ignored with warnings (use explicit local-only `settings.limits` / `providerOptions.cursor.limits` for multi-step run caps).
 - Structured output is not guaranteed.
 - Cursor exposes run status rather than detailed model stop reasons.
 - No source, generated-file, embedding, image-generation, speech, transcription, reranking, files, or skills provider surface.

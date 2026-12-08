@@ -3,6 +3,7 @@ import * as publicApi from './index.js';
 import {
   createCursor,
   cursor,
+  type CursorAgentDefinition,
   type CursorModelId,
   type CursorErrorMetadata,
   type CursorPromptHistoryMode,
@@ -10,6 +11,7 @@ import {
   type CursorProviderMetadata,
   type CursorProviderOptions,
   type CursorProviderSettings,
+  type CursorRunLimits,
   type CursorSettings,
   type CursorSystemMessageMode,
   type Logger,
@@ -17,12 +19,14 @@ import {
 } from './index.js';
 
 type PublicTypeSurface = {
+  CursorAgentDefinition: CursorAgentDefinition;
   CursorProvider: CursorProvider;
   CursorProviderSettings: CursorProviderSettings;
   CursorModelId: CursorModelId;
   CursorPromptHistoryMode: CursorPromptHistoryMode;
   CursorProviderMetadata: CursorProviderMetadata;
   CursorProviderOptions: CursorProviderOptions;
+  CursorRunLimits: CursorRunLimits;
   CursorSettings: CursorSettings;
   CursorSystemMessageMode: CursorSystemMessageMode;
   Logger: Logger;

@@ -5,7 +5,10 @@ import type {
   InteractionUpdate,
   LocalAgentOptions,
   LocalSendOptions,
+  McpServerConfig,
+  McpSkillsMode,
   NestedTaskUpdate,
+  RunLimits,
   SendOptions,
 } from '@cursor/sdk';
 
@@ -26,15 +29,16 @@ type AgentProviderManagedKey = 'agentId' | 'idempotencyKey';
 type AgentKnownExcludedKey = never;
 type AgentAccountedKey = AgentMappedKey | AgentProviderManagedKey | AgentKnownExcludedKey;
 
-type SendMappedKey = 'model' | 'mode' | 'onDelta' | 'idempotencyKey' | 'local';
+type SendMappedKey = 'model' | 'mode' | 'onDelta' | 'idempotencyKey' | 'limits' | 'local';
 type SendProviderManagedKey = never;
 type SendKnownExcludedKey = 'onStep' | 'mcpServers' | 'cloud';
 type SendAccountedKey = SendMappedKey | SendProviderManagedKey | SendKnownExcludedKey;
+type RunLimitsMappedKey = 'maxSteps' | 'maxOutputTokens';
 
 type LocalSendMappedKey = 'force';
-// Per-send `resourceProviderOptions`, `reportedWorkspacePath`, `fs`, `onMcpAuthRequest`, and
-// `onConnectionStateChange` replace the agent-level values for one send. The provider only maps
-// `force` per call.
+// Per-send `resourceProviderOptions`, `reportedWorkspacePath`, `fs`, `onMcpAuthRequest`,
+// `onMcpElicitation`, and `onConnectionStateChange` replace the agent-level values for one send.
+// The provider only maps `force` per call.
 type LocalSendKnownExcludedKey =
   | 'customTools'
   | 'subagentInherit'
@@ -42,6 +46,7 @@ type LocalSendKnownExcludedKey =
   | 'reportedWorkspacePath'
   | 'fs'
   | 'onMcpAuthRequest'
+  | 'onMcpElicitation'
   | 'onConnectionStateChange';
 type CloudSendKnownExcludedKey = 'envVars';
 
@@ -51,10 +56,12 @@ type LocalAgentMappedKey =
   | 'autoReview'
   | 'store'
   | 'settingSources'
+  | 'loadParentRules'
   | 'sandboxOptions'
   | 'customTools'
   | 'enableAgentRetries'
-  | 'onConnectionStateChange';
+  | 'onConnectionStateChange'
+  | 'onMcpElicitation';
 // `subagentInherit`, `resourceProviderOptions`, and `fs` carry live executor or file-system objects
 // (or factories). `reportedWorkspacePath` only makes sense alongside them, and `hostMcpBridgeUrls`
 // and `onMcpAuthRequest` are marked `@internal` by the SDK. None are modeled in the validated
@@ -69,6 +76,19 @@ type LocalAgentKnownExcludedKey =
 // `local.sandboxOptions` is validated key by key, so a new nested key is rejected by the strict
 // schema without changing `keyof LocalAgentOptions`; `binaryPath` arrived that way in 1.5.0.
 type SandboxMappedKey = 'enabled' | 'binaryPath';
+type McpServerStdioConfig = Extract<McpServerConfig, { command: string }>;
+type McpServerHttpConfig = Extract<McpServerConfig, { url: string }>;
+type McpServerStdioMappedKey = 'type' | 'command' | 'args' | 'env' | 'cwd' | 'skills';
+type McpServerHttpMappedKey = 'type' | 'url' | 'headers' | 'auth' | 'skills';
+type McpServerHttpAuthConfig = NonNullable<McpServerHttpConfig['auth']>;
+type McpServerHttpAuthMappedKey = 'CLIENT_ID' | 'CLIENT_SECRET' | 'scopes';
+type McpServerStdioTypeMapped = 'stdio';
+type McpServerHttpTypeMapped = 'http' | 'sse';
+type McpSkillsModeMapped = 'approve' | 'auto' | 'disabled';
+type CloudEnvOption = NonNullable<CloudAgentOptions['env']>;
+type CloudEnvCloudMappedKey = 'type' | 'id' | 'name';
+type CloudEnvPoolMappedKey = 'type' | 'name';
+type CloudEnvMachineMappedKey = 'type' | 'name';
 type CloudAgentMappedKey =
   | 'env'
   | 'repos'
@@ -118,6 +138,8 @@ type UnaccountedAgentKey = Exclude<keyof AgentOptions, AgentAccountedKey>;
 type StaleAgentKey = Exclude<AgentAccountedKey, keyof AgentOptions>;
 type UnaccountedSendKey = Exclude<keyof SendOptions, SendAccountedKey>;
 type StaleSendKey = Exclude<SendAccountedKey, keyof SendOptions>;
+type UnaccountedRunLimitsKey = Exclude<keyof RunLimits, RunLimitsMappedKey>;
+type StaleRunLimitsKey = Exclude<RunLimitsMappedKey, keyof RunLimits>;
 type UnaccountedLocalSendKey = Exclude<
   keyof LocalSendOptions,
   LocalSendMappedKey | LocalSendKnownExcludedKey
@@ -139,6 +161,43 @@ type StaleLocalAgentKey = Exclude<
 type SandboxOptionsKey = keyof NonNullable<LocalAgentOptions['sandboxOptions']>;
 type UnaccountedSandboxKey = Exclude<SandboxOptionsKey, SandboxMappedKey>;
 type StaleSandboxKey = Exclude<SandboxMappedKey, SandboxOptionsKey>;
+type UnaccountedMcpServerVariant = Exclude<
+  McpServerConfig,
+  McpServerStdioConfig | McpServerHttpConfig
+>;
+type UnaccountedMcpStdioType = Exclude<
+  NonNullable<McpServerStdioConfig['type']>,
+  McpServerStdioTypeMapped
+>;
+type StaleMcpStdioType = Exclude<
+  McpServerStdioTypeMapped,
+  NonNullable<McpServerStdioConfig['type']>
+>;
+type UnaccountedMcpHttpType = Exclude<
+  NonNullable<McpServerHttpConfig['type']>,
+  McpServerHttpTypeMapped
+>;
+type StaleMcpHttpType = Exclude<McpServerHttpTypeMapped, NonNullable<McpServerHttpConfig['type']>>;
+type UnaccountedMcpStdioKey = Exclude<keyof McpServerStdioConfig, McpServerStdioMappedKey>;
+type StaleMcpStdioKey = Exclude<McpServerStdioMappedKey, keyof McpServerStdioConfig>;
+type UnaccountedMcpHttpKey = Exclude<keyof McpServerHttpConfig, McpServerHttpMappedKey>;
+type StaleMcpHttpKey = Exclude<McpServerHttpMappedKey, keyof McpServerHttpConfig>;
+type UnaccountedMcpHttpAuthKey = Exclude<keyof McpServerHttpAuthConfig, McpServerHttpAuthMappedKey>;
+type StaleMcpHttpAuthKey = Exclude<McpServerHttpAuthMappedKey, keyof McpServerHttpAuthConfig>;
+type UnaccountedMcpSkillsMode = Exclude<McpSkillsMode, McpSkillsModeMapped>;
+type StaleMcpSkillsMode = Exclude<McpSkillsModeMapped, McpSkillsMode>;
+type CloudEnvType = CloudEnvOption['type'];
+type UnaccountedCloudEnvType = Exclude<CloudEnvType, 'cloud' | 'pool' | 'machine'>;
+type StaleCloudEnvType = Exclude<'cloud' | 'pool' | 'machine', CloudEnvType>;
+type CloudEnvCloudKey = keyof Extract<CloudEnvOption, { type: 'cloud' }>;
+type UnaccountedCloudEnvCloudKey = Exclude<CloudEnvCloudKey, CloudEnvCloudMappedKey>;
+type StaleCloudEnvCloudKey = Exclude<CloudEnvCloudMappedKey, CloudEnvCloudKey>;
+type CloudEnvPoolKey = keyof Extract<CloudEnvOption, { type: 'pool' }>;
+type UnaccountedCloudEnvPoolKey = Exclude<CloudEnvPoolKey, CloudEnvPoolMappedKey>;
+type StaleCloudEnvPoolKey = Exclude<CloudEnvPoolMappedKey, CloudEnvPoolKey>;
+type CloudEnvMachineKey = keyof Extract<CloudEnvOption, { type: 'machine' }>;
+type UnaccountedCloudEnvMachineKey = Exclude<CloudEnvMachineKey, CloudEnvMachineMappedKey>;
+type StaleCloudEnvMachineKey = Exclude<CloudEnvMachineMappedKey, CloudEnvMachineKey>;
 type UnaccountedCloudAgentKey = Exclude<keyof CloudAgentOptions, CloudAgentMappedKey>;
 type StaleCloudAgentKey = Exclude<CloudAgentMappedKey, keyof CloudAgentOptions>;
 type UnaccountedInteractionType = Exclude<InteractionUpdate['type'], InteractionMappedType>;
@@ -151,6 +210,8 @@ const noUnaccountedAgentKeys: Record<UnaccountedAgentKey, never> = {};
 const noStaleAgentKeys: Record<StaleAgentKey, never> = {};
 const noUnaccountedSendKeys: Record<UnaccountedSendKey, never> = {};
 const noStaleSendKeys: Record<StaleSendKey, never> = {};
+const noUnaccountedRunLimitsKeys: Record<UnaccountedRunLimitsKey, never> = {};
+const noStaleRunLimitsKeys: Record<StaleRunLimitsKey, never> = {};
 const noUnaccountedLocalSendKeys: Record<UnaccountedLocalSendKey, never> = {};
 const noStaleLocalSendKeys: Record<StaleLocalSendKey, never> = {};
 const noUnaccountedCloudSendKeys: Record<UnaccountedCloudSendKey, never> = {};
@@ -159,6 +220,29 @@ const noUnaccountedLocalAgentKeys: Record<UnaccountedLocalAgentKey, never> = {};
 const noStaleLocalAgentKeys: Record<StaleLocalAgentKey, never> = {};
 const noUnaccountedSandboxKeys: Record<UnaccountedSandboxKey, never> = {};
 const noStaleSandboxKeys: Record<StaleSandboxKey, never> = {};
+const noUnaccountedMcpServerVariants: [UnaccountedMcpServerVariant] extends [never]
+  ? Record<never, never>
+  : never = {};
+const noUnaccountedMcpStdioTypes: Record<UnaccountedMcpStdioType, never> = {};
+const noStaleMcpStdioTypes: Record<StaleMcpStdioType, never> = {};
+const noUnaccountedMcpHttpTypes: Record<UnaccountedMcpHttpType, never> = {};
+const noStaleMcpHttpTypes: Record<StaleMcpHttpType, never> = {};
+const noUnaccountedMcpStdioKeys: Record<UnaccountedMcpStdioKey, never> = {};
+const noStaleMcpStdioKeys: Record<StaleMcpStdioKey, never> = {};
+const noUnaccountedMcpHttpKeys: Record<UnaccountedMcpHttpKey, never> = {};
+const noStaleMcpHttpKeys: Record<StaleMcpHttpKey, never> = {};
+const noUnaccountedMcpHttpAuthKeys: Record<UnaccountedMcpHttpAuthKey, never> = {};
+const noStaleMcpHttpAuthKeys: Record<StaleMcpHttpAuthKey, never> = {};
+const noUnaccountedMcpSkillsModes: Record<UnaccountedMcpSkillsMode, never> = {};
+const noStaleMcpSkillsModes: Record<StaleMcpSkillsMode, never> = {};
+const noUnaccountedCloudEnvTypes: Record<UnaccountedCloudEnvType, never> = {};
+const noStaleCloudEnvTypes: Record<StaleCloudEnvType, never> = {};
+const noUnaccountedCloudEnvCloudKeys: Record<UnaccountedCloudEnvCloudKey, never> = {};
+const noStaleCloudEnvCloudKeys: Record<StaleCloudEnvCloudKey, never> = {};
+const noUnaccountedCloudEnvPoolKeys: Record<UnaccountedCloudEnvPoolKey, never> = {};
+const noStaleCloudEnvPoolKeys: Record<StaleCloudEnvPoolKey, never> = {};
+const noUnaccountedCloudEnvMachineKeys: Record<UnaccountedCloudEnvMachineKey, never> = {};
+const noStaleCloudEnvMachineKeys: Record<StaleCloudEnvMachineKey, never> = {};
 const noUnaccountedCloudAgentKeys: Record<UnaccountedCloudAgentKey, never> = {};
 const noStaleCloudAgentKeys: Record<StaleCloudAgentKey, never> = {};
 const noUnaccountedInteractionTypes: Record<UnaccountedInteractionType, never> = {};
@@ -174,6 +258,8 @@ describe('Cursor SDK options and events drift guard', () => {
         noStaleAgentKeys,
         noUnaccountedSendKeys,
         noStaleSendKeys,
+        noUnaccountedRunLimitsKeys,
+        noStaleRunLimitsKeys,
         noUnaccountedLocalSendKeys,
         noStaleLocalSendKeys,
         noUnaccountedCloudSendKeys,
@@ -182,6 +268,27 @@ describe('Cursor SDK options and events drift guard', () => {
         noStaleLocalAgentKeys,
         noUnaccountedSandboxKeys,
         noStaleSandboxKeys,
+        noUnaccountedMcpServerVariants,
+        noUnaccountedMcpStdioTypes,
+        noStaleMcpStdioTypes,
+        noUnaccountedMcpHttpTypes,
+        noStaleMcpHttpTypes,
+        noUnaccountedMcpStdioKeys,
+        noStaleMcpStdioKeys,
+        noUnaccountedMcpHttpKeys,
+        noStaleMcpHttpKeys,
+        noUnaccountedMcpHttpAuthKeys,
+        noStaleMcpHttpAuthKeys,
+        noUnaccountedMcpSkillsModes,
+        noStaleMcpSkillsModes,
+        noUnaccountedCloudEnvTypes,
+        noStaleCloudEnvTypes,
+        noUnaccountedCloudEnvCloudKeys,
+        noStaleCloudEnvCloudKeys,
+        noUnaccountedCloudEnvPoolKeys,
+        noStaleCloudEnvPoolKeys,
+        noUnaccountedCloudEnvMachineKeys,
+        noStaleCloudEnvMachineKeys,
         noUnaccountedCloudAgentKeys,
         noStaleCloudAgentKeys,
         noUnaccountedInteractionTypes,

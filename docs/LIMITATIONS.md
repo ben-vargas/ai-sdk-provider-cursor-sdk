@@ -34,8 +34,10 @@ Use one model instance or resume an `agentId` instead of replaying a transcript.
 
 ## Generation and output
 
-- Temperature, top-p, top-k, presence/frequency penalties, seed, stop sequences, and maximum output
-  tokens have no Cursor SDK equivalent and are ignored with typed warnings.
+- Temperature, top-p, top-k, presence/frequency penalties, seed, stop sequences, and single-call
+  `maxOutputTokens` have no direct Cursor SDK equivalent and are ignored with typed warnings. For
+  local, account-gated multi-step run caps (`maxSteps` / `maxOutputTokens`), use explicit
+  `settings.limits` or `providerOptions.cursor.limits`.
 - AI SDK reasoning effort is ignored. Select an account-available model parameter or variant with
   `modelParams` instead.
 - JSON/object generation is prompt-and-validate only. Cursor does not constrain output to the
@@ -57,8 +59,9 @@ Use one model instance or resume an `agentId` instead of replaying a transcript.
   `settings.mcpServers` on explicit resume.
 - One agent's sends are serialized. This avoids checkpoint races but means concurrent calls on one
   model/agent wait for each other.
-- `providerOptions.cursor.localForce` can expire a stuck local persisted run. It is a recovery knob,
-  not a normal concurrency mode.
+- `providerOptions.cursor.localForce` expires an active local persisted run (used to preempt a live
+  owner or recover a run whose host exited after claiming it before starting; ordinary exited-host
+  orphans close automatically since `@cursor/sdk` `1.5.2`). It is not a normal concurrency mode.
 - Provider cleanup calls synchronous `SDKAgent.close()` for provider-owned handles. Injected agents
   always remain caller-owned.
 

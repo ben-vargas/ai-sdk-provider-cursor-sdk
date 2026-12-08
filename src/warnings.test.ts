@@ -49,7 +49,8 @@ describe('generateAllWarnings', () => {
     expect(warnings).toContainEqual({
       type: 'unsupported',
       feature: 'maxOutputTokens',
-      details: 'Cursor SDK does not accept an output token cap; it will be ignored.',
+      details:
+        'Cursor SDK does not accept a single-call maxOutputTokens cap; it will be ignored. For local multi-step run caps (account-gated), use settings.limits or providerOptions.cursor.limits.',
     });
     expect(warnings).toContainEqual({
       type: 'unsupported',

@@ -42,7 +42,7 @@ export function generateAllWarnings(
     warnings.push(
       unsupported(
         'maxOutputTokens',
-        'Cursor SDK does not accept an output token cap; it will be ignored.'
+        'Cursor SDK does not accept a single-call maxOutputTokens cap; it will be ignored. For local multi-step run caps (account-gated), use settings.limits or providerOptions.cursor.limits.'
       )
     );
   }

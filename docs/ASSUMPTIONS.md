@@ -57,6 +57,37 @@ callbacks still require their own target-environment live smoke.
 | **A-16** | Should a resumed conversation preserve its current mode when no mode is configured? | Yes. The provider omits `SendOptions.mode` unless the call or model explicitly configures it, matching the SDK's documented omit-to-preserve behavior.                                                             | Resume a plan-mode agent with and without explicit `mode: 'plan'` and verify the effective mode. |
 | **A-17** | Can `partial-tool-call` arrive before `tool-call-started` or after completion?      | Yes. Known but uncorrelated/late partial snapshots are dropped with one compatibility warning rather than failing the stream; unknown semantic event types still fail closed.                                      | Capture real partial/start/completion ordering for built-in, MCP, and custom tools.              |
 
+## SDK 1.5.5 live validation (2026-12-08)
+
+The v7 (`1.0.7`) worktree passed all seven live integration tests on Node 24 with SDK `1.5.5` and
+`CURSOR_REASONING_MODEL=composer-2.5` (57.2s), and all 15 end-user local examples (excluding the
+opt-in cloud example and separate maintainer smoke `examples/integration-test.ts`) completed
+(with model examples running on `grok-4.7`). After updating `examples/images.ts` to ask for a direct visual answer without running
+tools, it completed in 7.8s and identified the orange circle as largest without tool detours (its
+rough visual estimate reversed the two smaller shapes). Live probes confirmed two parts of the
+`1.5.1`–`1.5.5` triage (both introduced in `1.5.4` and exercised on `1.5.5`):
+
+- `limits: { maxSteps: 1 }` stopped a multi-step local run after its first model call with
+  `status: 'error'`, `error.code === 'run_limit_reached'`, and preserved usage. `generateText`
+  rejected with a non-retryable `AI_APICallError` carrying `data.code === 'run_limit_reached'` while
+  invoking `onRunResult` with the terminal error and usage; `streamText().fullStream` emitted the
+  step's reasoning, text, and tool parts followed by `error` (`isRetryable: false`,
+  `data.code === 'run_limit_reached'`) and `finish` (`finishReason: 'error'`,
+  `rawFinishReason: 'run_limit_reached'`, `totalUsage`). A companion probe with
+  `limits: { maxOutputTokens: 1 }` allowed the first model call to emit 49 output tokens and then
+  stopped before the next model call with the same non-retryable `run_limit_reached` error and
+  `outputTokens: 49`.
+- `local.loadParentRules` A/B inside an initialized parent Git repository with `settingSources: ['project']`,
+  multi-root `cwd` + `dirs`, and an ancestor `AGENTS.md` marker rule: `loadParentRules: true`
+  surfaced the marker in the reply, while `loadParentRules: false` omitted it.
+
+Still to confirm with a real key:
+
+- That an account without server-side run-limits access surfaces Cursor's refusal cleanly.
+- That `local.onMcpElicitation` surfaces MCP URL elicitation challenges and retries on accept.
+- That `cloud.env.id` targets a saved cloud environment by ID and `mcpServers.*.skills` controls
+  local MCP skill capability advertisement.
+
 ## SDK 1.5.0 live validation (2026-11-25)
 
 The v7 (`1.0.5`) worktree passed all seven live integration tests on Node 24 with SDK `1.5.0` and

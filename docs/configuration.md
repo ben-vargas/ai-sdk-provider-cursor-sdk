@@ -138,10 +138,12 @@ Local runtime options:
 | `autoReview`              | `boolean`                                                          | Opt into Cursor's local classifier-backed Auto-review behavior.                                                                                                                 |
 | `store`                   | `LocalAgentStore`                                                  | Custom persistence backend.                                                                                                                                                     |
 | `settingSources`          | `('project' \| 'user' \| 'team' \| 'mdm' \| 'plugins' \| 'all')[]` | Ambient Cursor settings layers.                                                                                                                                                 |
+| `loadParentRules`         | `boolean`                                                          | Include ancestor `AGENTS.md` files for extra `dirs` inside their git repo (`@cursor/sdk` 1.5.4+). Defaults to `true`. Applied at creation; see below for resume.                |
 | `sandboxOptions`          | `{ enabled: boolean; binaryPath?: string }`                        | Enable Cursor's local sandbox. `binaryPath` (`@cursor/sdk` 1.5.0+) names a trusted `cursorsandbox` helper; see below.                                                           |
 | `customTools`             | `Record<string, SDKCustomTool>`                                    | Local in-process tools registered through Cursor.                                                                                                                               |
 | `enableAgentRetries`      | `boolean`                                                          | Cursor transport/stall retry policy.                                                                                                                                            |
 | `onConnectionStateChange` | `(state: SDKConnectionState) => void`                              | Listener for local transport retries (`@cursor/sdk` 1.4.2+). Applied at creation; see below for resume.                                                                         |
+| `onMcpElicitation`        | `McpElicitationHandler`                                            | Handles local MCP `elicitation/create` (`mode: 'url'`) challenges (`@cursor/sdk` 1.5.5+). Applied at creation; see below for resume.                                            |
 
 Cursor's `local.subagentInherit` (`@cursor/sdk` 1.0.35+) is not modeled here. It takes executor
 objects typed against unpublished SDK interfaces; pass it through `sdkAgentOptions.local` if you
@@ -169,9 +171,21 @@ The SDK-internal `local.onMcpAuthRequest` (`@cursor/sdk` 1.4.2+), which answers 
 sign-in requests, is not modeled. Cursor rejects those requests when it is unset. If you pass it
 through `sdkAgentOptions.local`, resumed handles are keyed by the handler's identity.
 
-Define either callback once and reuse it across models that resume the same agent. A new function
-for each model instance resumes another handle, and the provider keeps every resumed handle open
-until `close()`.
+`local.onMcpElicitation` (`@cursor/sdk` 1.5.5+) handles local MCP `elicitation/create` challenges
+(currently `mode: 'url'`), advertising `elicitation.url` during MCP `initialize` and retrying the
+tool call when accepted (unset or returning `undefined` declines). Cursor does not persist the
+handler, and `settings.local` is not sent on `agentId` resume: pass it through
+`sdkAgentOptions.local` there. Resumed handles are keyed by the handler's identity. Its per-send
+replacement on `LocalSendOptions` is not exposed.
+
+Define any of these callbacks once and reuse it across models that resume the same agent. A new
+function for each model instance resumes another handle, and the provider keeps every resumed handle
+open until `close()`.
+
+`local.loadParentRules` (`@cursor/sdk` 1.5.4+) controls whether extra workspace `dirs` also load
+ancestor `AGENTS.md` files inside each root's git repository (default `true`; no effect on a
+single-root agent). Cursor does not persist it; pass it through `sdkAgentOptions.local` on resume,
+where resumed handles are keyed by its value.
 
 `sandboxOptions.binaryPath` must be an absolute path to an executable `cursorsandbox` helper;
 Cursor checks it, not this provider, and tries `CURSOR_SDK_SANDBOX_BINARY` when it is unset. The
@@ -189,20 +203,22 @@ advanced resume-only local routing such as a custom store through `sdkAgentOptio
 
 Cloud runtime options:
 
-| Field                   | Type                                                      | Notes                                                                                                               |
-| ----------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `env`                   | `{ type: 'cloud' \| 'pool' \| 'machine'; name?: string }` | Cursor-hosted, self-hosted pool, or named machine target.                                                           |
-| `repos`                 | `{ url: string; startingRef?: string; prUrl?: string }[]` | Repositories/refs for the VM.                                                                                       |
-| `workOnCurrentBranch`   | `boolean`                                                 | Work on the existing branch.                                                                                        |
-| `autoCreatePR`          | `boolean`                                                 | Ask Cursor to open a PR after the run.                                                                              |
-| `openAsCursorGithubApp` | `boolean`                                                 | Open PRs as the Cursor GitHub App instead of the API-key owner (`@cursor/sdk` 1.0.27+).                             |
-| `skipReviewerRequest`   | `boolean`                                                 | Do not request the caller as reviewer.                                                                              |
-| `envVars`               | `Record<string, string>`                                  | Agent-scoped cloud environment variables.                                                                           |
-| `agentServeAgent`       | `string`                                                  | Agent Serve `defineAgent` directory slug used for cloud skill discovery on personal-key creates; not user metadata. |
-| `metadata`              | `Record<string, string>`                                  | Caller-owned tags persisted on the cloud agent (`@cursor/sdk` 1.0.25+).                                             |
+| Field                   | Type                                                                                            | Notes                                                                                                                                                                                     |
+| ----------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `env`                   | `{ type: 'cloud'; id?: string; name?: string } \| { type: 'pool' \| 'machine'; name?: string }` | Cursor-hosted, self-hosted pool, or named machine target. `id` (`@cursor/sdk` 1.5.1+) or `name` on `type: 'cloud'` selects a saved cloud environment and cannot be combined with `repos`. |
+| `repos`                 | `{ url: string; startingRef?: string; prUrl?: string }[]`                                       | Repositories/refs for the VM.                                                                                                                                                             |
+| `workOnCurrentBranch`   | `boolean`                                                                                       | Work on the existing branch.                                                                                                                                                              |
+| `autoCreatePR`          | `boolean`                                                                                       | Ask Cursor to open a PR after the run.                                                                                                                                                    |
+| `openAsCursorGithubApp` | `boolean`                                                                                       | Open PRs as the Cursor GitHub App instead of the API-key owner (`@cursor/sdk` 1.0.27+).                                                                                                   |
+| `skipReviewerRequest`   | `boolean`                                                                                       | Do not request the caller as reviewer.                                                                                                                                                    |
+| `envVars`               | `Record<string, string>`                                                                        | Agent-scoped cloud environment variables.                                                                                                                                                 |
+| `agentServeAgent`       | `string`                                                                                        | Agent Serve `defineAgent` directory slug used for cloud skill discovery on personal-key creates; not user metadata.                                                                       |
+| `metadata`              | `Record<string, string>`                                                                        | Caller-owned tags persisted on the cloud agent (`@cursor/sdk` 1.0.25+).                                                                                                                   |
 
-`local` and `cloud` are mutually exclusive. Local custom tools, `tools`, or `disallowedTools`
-combined with `cloud` fail validation.
+`local` and `cloud` are mutually exclusive. Local custom tools, `tools`, and `disallowedTools`
+combined with `cloud` fail validation; `limits` also fails validation when the effective target is a
+cloud agent (an explicit local `agentId` or injected local `agent` overrides inherited `cloud`
+defaults).
 
 `cloud.agentServeAgent` is a creation setting. Cursor persists it so the cloud pod discovers skills
 under `/cursor/stores/user/agent-serve/<agentServeAgent>/skills`; agent Get/List responses omit this
@@ -280,16 +296,24 @@ const model = cursor('auto', {
 ```
 
 For HTTP/SSE servers, `auth.CLIENT_ID` is required when `auth` is present;
-`auth.CLIENT_SECRET` and `auth.scopes` are optional. The object is strictly validated, so unknown
-authentication keys are rejected before Cursor is called.
+`auth.CLIENT_SECRET` and `auth.scopes` are optional. Both stdio and HTTP/SSE servers also accept
+`skills?: 'approve' | 'auto' | 'disabled'` (`@cursor/sdk` 1.5.4+) to control MCP skills capability
+advertisement on local agents (cloud agents strip it). The object is strictly validated, so unknown
+keys are rejected before Cursor is called.
 
 The provider uses the creation/resume channel. Cursor's per-send `mcpServers` option fully replaces
-creation-time servers, so it is deliberately not exposed through `providerOptions.cursor`.
+creation-time servers, so it is deliberately not exposed through `providerOptions.cursor`. Because
+Cursor does not persist inline MCP definitions, resumed handles are keyed by the effective
+`mcpServers` configuration (including per-server `skills` policy and removals, with
+`sdkAgentOptions.mcpServers` taking precedence).
 
-#### `agents?: Record<string, AgentDefinition>`
+#### `agents?: Record<string, CursorAgentDefinition>`
 
 Inline Cursor subagents. Each definition requires `description` and `prompt`, and can include a
-model selection or `'inherit'` plus referenced/inline MCP servers.
+model selection or `'inherit'` plus referenced MCP server names (`string[]`). Inline
+`McpServerConfig` objects in `agents.*.mcpServers` are rejected during settings validation to match
+`@cursor/sdk`'s runtime contract: custom subagents inherit the parent agent's `mcpServers`
+configuration, so configure inline servers and their `skills` mode on top-level `mcpServers`.
 
 ```ts
 const model = cursor('auto', {
@@ -333,6 +357,40 @@ Default `'reject'` for non-empty system messages.
 Cursor model parameters as `{ id, value }` strings. Discover valid values with
 `Cursor.models.list()`. The provider sets them on agent creation and reasserts the requested model
 and parameters on every send.
+
+#### `limits?: CursorRunLimits`
+
+Default per-run caps (`{ maxSteps?: number; maxOutputTokens?: number }`, `@cursor/sdk` 1.5.4+)
+forwarded on every send unless replaced as a whole by `providerOptions.cursor.limits` (fields are
+not merged across layers). At least one field must be set; `maxSteps` must be a positive integer up
+to `4294967295` (uint32) and `maxOutputTokens` a positive safe integer.
+
+Cursor enforces these caps on local agents only (resolved using the same acquisition precedence as
+`CursorAgentManager`: cloud creation settings, `bc-` cloud agent IDs, injected `bc-` agents, and
+`sdkAgentOptions.cloud` reject `limits`, while an explicit local `agentId` or injected local agent
+still accepts `limits` even when provider defaults set `cloud`) and requires server-side account
+access. Caps are checked after each model call of the main agent loop (excluding `Task` subagents),
+so a single call can exceed `maxOutputTokens` and finish normally if no further model call is
+needed. If the connection drops right after a model call and the run reconnects, that call can go
+uncounted, so each reconnect can allow one model call past a cap.
+
+When a cap stops another model call:
+
+- Low-level `doStream` emits prior streamed `text-delta` parts, then an `error` part carrying a
+  non-retryable `APICallError` (`data.code === 'run_limit_reached'`), followed by a `finish` part
+  with `finishReason: { unified: 'error', raw: 'run_limit_reached' }` and preserved `usage`.
+- AI SDK `streamText().fullStream` surfaces those parts as `text-delta`, `error` (carrying the same
+  non-retryable `APICallError`), and `finish` with `finishReason: 'error'`,
+  `rawFinishReason: 'run_limit_reached'`, and `totalUsage`.
+- `generateText` / `doGenerate` rejects with that non-retryable `APICallError` and returns no
+  result object; use `streamText` or `settings.onRunResult` if you need to retain partial text and
+  usage on a capped run.
+
+AI SDK's `maxOutputTokens` call option is deliberately not auto-mapped here and continues to emit an
+`unsupported` warning. When passing typed per-call limits through `providerOptions.cursor`, type
+the variable as `CursorRunLimits` / `CursorProviderOptions` (which are JSON-compatible type
+aliases); if you already hold an `@cursor/sdk` `RunLimits` interface value, spread it
+(`limits: { ...sdkLimits }`) so it satisfies AI SDK's `JSONObject` constraint.
 
 #### `experimentalPreliminaryToolResults?: boolean`
 
@@ -388,13 +446,14 @@ Called after `run.wait()` and delta draining, before terminal AI SDK emission.
 
 Call-level keys are strict and override model/provider defaults where they overlap.
 
-| Key              | Type                              | Behavior                                                     |
-| ---------------- | --------------------------------- | ------------------------------------------------------------ |
-| `agentId`        | `string`                          | Resume target for this call. Non-empty after trimming.       |
-| `mode`           | `'agent' \| 'plan'`               | Per-send mode.                                               |
-| `modelParams`    | `{ id: string; value: string }[]` | Per-send model parameters.                                   |
-| `idempotencyKey` | `string`                          | Per-send idempotency key.                                    |
-| `localForce`     | `boolean`                         | Sends `local: { force: true }` for local stuck-run recovery. |
+| Key              | Type                              | Behavior                                                                                                                                                                                              |
+| ---------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agentId`        | `string`                          | Resume target for this call. Non-empty after trimming.                                                                                                                                                |
+| `mode`           | `'agent' \| 'plan'`               | Per-send mode.                                                                                                                                                                                        |
+| `modelParams`    | `{ id: string; value: string }[]` | Per-send model parameters.                                                                                                                                                                            |
+| `limits`         | `CursorRunLimits`                 | Per-send local run caps (`maxSteps` / `maxOutputTokens`, `@cursor/sdk` 1.5.4+); replaces `settings.limits` as a whole. Account-gated; rejected on cloud targets.                                      |
+| `idempotencyKey` | `string`                          | Per-send idempotency key.                                                                                                                                                                             |
+| `localForce`     | `boolean`                         | Sends `local: { force: true }` to preempt a live local run or recover a run whose host exited after claiming but before starting it (ordinary exited-host orphans close automatically since `1.5.2`). |
 
 ```ts
 const result = await generateText({
@@ -419,6 +478,9 @@ Message- and content-part-level provider options are not interpreted.
 - Both `local` and `cloud`
 - `cloud` with `customTools` or `local.customTools`
 - `cloud` with `tools` or `disallowedTools`
+- `limits` targeting a cloud agent (via `cloud` creation settings, `sdkAgentOptions.cloud`, a `bc-` cloud agent ID, or an injected `bc-` cloud agent; an explicit local `agentId` or injected local `agent` overrides inherited `cloud` defaults)
+- `cloud.env` with `type: 'cloud'` and `id` or `name` combined with non-empty `cloud.repos`
+- Inline `McpServerConfig` records inside `agents.*.mcpServers` (string references only)
 - Blank `agentId`
 - Managed keys inside `sdkAgentOptions`
 - Unknown keys or invalid nested shapes
