@@ -384,8 +384,12 @@ Other surface changes, none used by the provider:
 
 ## Cursor SDK 1.5.1 – 1.5.5
 
-Triage from the published type declarations and bundles of `1.5.1` through `1.5.5`. None of it has
-been run against the live Cursor API yet; see [ASSUMPTIONS.md](ASSUMPTIONS.md).
+Triage from the published type declarations and bundles of `1.5.1` through `1.5.5`. Live runs
+against `1.5.5` on 2026-12-08 verified all 7 live integration tests, all 15 end-user local examples
+(excluding the opt-in cloud example and `examples/integration-test.ts`), `limits` (`maxSteps: 1`
+in both `generateText` and `streamText`, and `maxOutputTokens: 1` in `generateText`, confirming
+`run_limit_reached`), and A/B `local.loadParentRules` suppression (`true` vs `false` in a Git
+multi-root fixture); see [ASSUMPTIONS.md](ASSUMPTIONS.md).
 
 Options:
 

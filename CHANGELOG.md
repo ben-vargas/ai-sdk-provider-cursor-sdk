@@ -7,7 +7,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [1.0.7] - 2026-12-07
+## [1.0.7] - 2026-12-08
 
 ### Added
 
@@ -35,9 +35,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Pin `@cursor/sdk` from `1.5.0` to `1.5.5` (#28). `@cursor/sdk` `1.5.2` drops
   `@bufbuild/protobuf`, `@connectrpc/connect`, and `@connectrpc/connect-web` from its runtime
-  dependencies (bundling them internally); peer and Node engine requirements are unchanged. This
-  pin was triaged from the published SDK packages (`1.5.1`–`1.5.5`) and the mocked test suite, with
-  no live run yet: see the gap analysis and assumptions register.
+  dependencies (bundling them internally); peer and Node engine requirements are unchanged. Verified
+  live against `@cursor/sdk` `1.5.5`: all 7 live integration tests, all 15 end-user local examples,
+  `limits` (`maxSteps: 1` and `maxOutputTokens: 1`, confirming `run_limit_reached`), and A/B
+  `local.loadParentRules` suppression (`true` vs `false` in a Git multi-root fixture) passed; see
+  the gap analysis and assumptions register for remaining live-only surfaces.
 - Classify the per-send `local.onMcpElicitation` replacement on `LocalSendOptions` as
   known-excluded in the SDK drift guard (the provider maps only `force` per call).
 - Reject inline `McpServerConfig` records in `agents.*.mcpServers` at both the type level
@@ -55,6 +57,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Extend the SDK drift guard to check nested `RunLimits`, `McpServerConfig` (transport union
   exhaustiveness, transport discriminators, `auth` keys, `skills`, and both transport branches),
   `McpSkillsMode`, and `CloudAgentOptions['env']` variants and keys in both directions.
+
+### Fixed
+
+- Prompt `examples/images.ts` to answer visually without running tools so `grok-4.7` compares the
+  bundled PNG directly instead of running multi-step shell pixel-counting commands.
 
 ## [1.0.6] - 2026-11-25
 
