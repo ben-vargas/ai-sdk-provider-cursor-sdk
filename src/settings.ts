@@ -65,8 +65,8 @@ export interface CursorSettings {
   /** Team to attribute requests to (`x-cursor-team-id`). Sent on create and on every resume. */
   teamId?: number;
   mode?: 'agent' | 'plan';
-  /** Replaces Cursor's built-in harness prompt (local agents with server access only). */
-  systemPrompt?: string;
+  /** Replace the local harness prompt with a string or extend it with `{ append }`. */
+  systemPrompt?: string | { append: string };
   tools?: ToolName[];
   disallowedTools?: ToolName[];
   local?: CursorLocalSettings;
@@ -99,12 +99,12 @@ export type CursorProviderOptions = {
 };
 
 /**
- * Whether `limits` would target a cloud agent under `CursorAgentManager.acquire`
+ * Whether the call targets a cloud agent under `CursorAgentManager.acquire`
  * precedence: explicit resume ignores `settings.cloud` and `settings.agent`
  * (forwarding only `sdkAgentOptions`), injected agents ignore `settings.cloud`,
  * and newly created agents follow the merged `settings`/`sdkAgentOptions` runtime.
  */
-export function isCloudLimitTarget(
+export function isCloudAgentTarget(
   settings: Pick<CursorSettings, 'agentId' | 'agent' | 'cloud' | 'sdkAgentOptions'>,
   callAgentId?: string
 ): boolean {
@@ -207,6 +207,31 @@ const agentDefinitionSchema = z
 const toolNameSchema = z.custom<ToolName>((value) => typeof value === 'string');
 const toolNamesSchema = z.array(toolNameSchema);
 
+const promptText = z
+  .string()
+  .refine((value) => value.trim().length > 0, 'systemPrompt cannot be blank');
+const systemPromptSchema = z.union([promptText, z.object({ append: promptText }).strict()]);
+const toolApprovalSchema = z.custom<NonNullable<LocalAgentOptions['onToolApproval']>>(
+  (value) => typeof value === 'function',
+  'onToolApproval must be a function'
+);
+
+const sandboxOptionsSchema = z
+  .object({ enabled: z.boolean(), binaryPath: z.string().optional() })
+  .strict();
+
+// Both settings layers shallow-replace local objects. With a handler active,
+// keep explicit false values too. Omitting sandboxOptions can restore a user's
+// ambient sandbox policy and change which operations reach the handler.
+function droppedApprovalControl(before?: CursorLocalSettings, after?: CursorLocalSettings) {
+  if (!after?.onToolApproval) return undefined;
+  if (before?.sandboxOptions !== undefined && after.sandboxOptions === undefined) {
+    return 'sandboxOptions';
+  }
+  if (before?.autoReview !== undefined && after.autoReview === undefined) return 'autoReview';
+  return undefined;
+}
+
 const localOptionsSchema = z
   .object({
     cwd: z.union([z.string(), z.array(z.string())]).optional(),
@@ -217,12 +242,10 @@ const localOptionsSchema = z
       .array(z.enum(['project', 'user', 'team', 'mdm', 'plugins', 'all']))
       .optional(),
     loadParentRules: z.boolean().optional(),
-    sandboxOptions: z
-      .object({ enabled: z.boolean(), binaryPath: z.string().optional() })
-      .strict()
-      .optional(),
+    sandboxOptions: sandboxOptionsSchema.optional(),
     customTools: customToolsSchema.optional(),
     enableAgentRetries: z.boolean().optional(),
+    onToolApproval: toolApprovalSchema.optional(),
     onConnectionStateChange: z
       .custom<
         NonNullable<LocalAgentOptions['onConnectionStateChange']>
@@ -321,10 +344,7 @@ export const cursorSettingsSchema: z.ZodType<CursorSettings> = z
     // zod 3's `.int()` accepts unsafe integers, so bound the range explicitly.
     teamId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
     mode: z.enum(['agent', 'plan']).optional(),
-    systemPrompt: z
-      .string()
-      .refine((value) => value.trim().length > 0, 'systemPrompt cannot be blank')
-      .optional(),
+    systemPrompt: systemPromptSchema.optional(),
     tools: toolNamesSchema.optional(),
     disallowedTools: toolNamesSchema.optional(),
     local: localOptionsSchema.optional(),
@@ -337,7 +357,23 @@ export const cursorSettingsSchema: z.ZodType<CursorSettings> = z
     modelParams: z.array(modelParameterSchema).optional(),
     limits: runLimitsSchema.optional(),
     experimentalPreliminaryToolResults: z.boolean().optional(),
-    sdkAgentOptions: z.record(z.string(), z.unknown()).optional(),
+    sdkAgentOptions: z
+      .looseObject({
+        systemPrompt: systemPromptSchema.optional(),
+        local: z
+          .looseObject({
+            onToolApproval: toolApprovalSchema.optional(),
+            autoReview: z.boolean().optional(),
+            sandboxOptions: sandboxOptionsSchema.optional(),
+          })
+          .optional(),
+        // Send-only. An agent option here would silently leave the reply unconstrained.
+        outputSchema: z
+          .never('outputSchema is a send option unsupported by this provider')
+          .optional(),
+        onToolApproval: z.never('Configure onToolApproval under local').optional(),
+      })
+      .optional(),
     idempotencyKey: z.string().optional(),
     logger: z.union([loggerSchema, z.literal(false)]).optional(),
     verbose: z.boolean().optional(),
@@ -383,23 +419,40 @@ export const cursorSettingsSchema: z.ZodType<CursorSettings> = z
         message: 'tools and disallowedTools are supported only by local Cursor agents',
       });
     }
-    const sdkAgentOptions = settings.sdkAgentOptions as Record<string, unknown> | undefined;
+    const sdkAgentOptions = settings.sdkAgentOptions;
     // Match the SDK option spread precedence, including explicit undefined overrides.
     const effective = { ...settings, ...sdkAgentOptions };
+    if (settings.local?.onToolApproval && !effective.local?.onToolApproval) {
+      context.addIssue({
+        code: 'custom',
+        path: ['sdkAgentOptions', 'local'],
+        message: 'sdkAgentOptions.local would discard local.onToolApproval',
+      });
+    }
+    const dropped = droppedApprovalControl(settings.local, effective.local);
+    if (dropped) {
+      context.addIssue({
+        code: 'custom',
+        path: ['sdkAgentOptions', 'local', dropped],
+        message: `Repeat ${dropped} explicitly when overriding local approval settings`,
+      });
+    }
+    if (effective.local?.onToolApproval && (settings.agent || isCloudAgentTarget(settings))) {
+      context.addIssue({
+        code: 'custom',
+        path: sdkAgentOptions?.local
+          ? ['sdkAgentOptions', 'local', 'onToolApproval']
+          : ['local', 'onToolApproval'],
+        message: 'onToolApproval requires a provider-created or resumed local Cursor agent',
+      });
+    }
     const systemPrompt = effective.systemPrompt;
     if (systemPrompt !== undefined) {
       const path =
         sdkAgentOptions && 'systemPrompt' in sdkAgentOptions
           ? ['sdkAgentOptions', 'systemPrompt']
           : ['systemPrompt'];
-      if (typeof systemPrompt !== 'string' || systemPrompt.trim().length === 0) {
-        context.addIssue({
-          code: 'custom',
-          path,
-          message: 'systemPrompt must be a non-empty string',
-        });
-      }
-      if (effective.cloud || settings.agentId?.startsWith('bc-')) {
+      if (isCloudAgentTarget(settings)) {
         context.addIssue({
           code: 'custom',
           path,
@@ -414,7 +467,7 @@ export const cursorSettingsSchema: z.ZodType<CursorSettings> = z
         });
       }
     }
-    if (settings.limits !== undefined && isCloudLimitTarget(settings)) {
+    if (settings.limits !== undefined && isCloudAgentTarget(settings)) {
       context.addIssue({
         code: 'custom',
         path: ['limits'],
@@ -443,9 +496,46 @@ export const cursorProviderOptionsSchema: z.ZodType<CursorProviderOptions> = z
   })
   .strict();
 
+function effectiveLocal(settings: CursorSettings) {
+  // Match the SDK spread, including explicit undefined. Model settings have
+  // not passed through Zod yet, so do not use `in` on the raw override.
+  return { ...settings, ...settings.sdkAgentOptions }.local;
+}
+
 export function mergeCursorSettings(
   defaults: CursorSettings = {},
   overrides: CursorSettings = {}
 ): CursorSettings {
-  return { ...defaults, ...overrides };
+  const merged = { ...defaults, ...overrides };
+  // A shallow merge can drop a default handler or let a default SDK override
+  // shadow a more specific model policy. Require the intended handler to survive.
+  const before = effectiveLocal(defaults);
+  const requested = effectiveLocal(overrides);
+  const after = effectiveLocal(merged);
+  const expectedHandler = requested?.onToolApproval ?? before?.onToolApproval;
+  if (after?.onToolApproval !== expectedHandler) {
+    throw new Error(
+      'Conflicting approval settings. Include the intended onToolApproval handler in the overriding local options.'
+    );
+  }
+  // An inherited SDK local object can still mask explicit model controls even
+  // when the handler matches. Both true and false affect when the SDK asks.
+  if (after?.onToolApproval && requested) {
+    const sandbox = requested.sandboxOptions;
+    if (
+      (requested.autoReview !== undefined && requested.autoReview !== after.autoReview) ||
+      (sandbox &&
+        (sandbox.enabled !== after.sandboxOptions?.enabled ||
+          sandbox.binaryPath !== after.sandboxOptions?.binaryPath))
+    ) {
+      throw new Error(
+        'Inherited sdkAgentOptions.local would mask the model approval policy. Override sdkAgentOptions.local on the model.'
+      );
+    }
+  }
+  const dropped = droppedApprovalControl(before, after);
+  if (dropped) {
+    throw new Error(`Repeat ${dropped} explicitly when overriding local approval settings`);
+  }
+  return merged;
 }

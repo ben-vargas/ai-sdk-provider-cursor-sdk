@@ -1,9 +1,10 @@
 # AI SDK v7/v6 gap analysis
 
 This document compares the union of AI SDK v7 (`LanguageModelV4` / `ProviderV4`) and AI SDK v6
-(`LanguageModelV3` / `ProviderV3`) with the public surface of `@cursor/sdk@1.5.5`, the version
+(`LanguageModelV3` / `ProviderV3`) with the public surface of `@cursor/sdk@1.6.0`, the version
 pinned on `main`. The `ai-sdk-v6` branch still pins `1.4.0`, so the
-[1.4.1 – 1.5.0](#cursor-sdk-141--150) and [1.5.1 – 1.5.5](#cursor-sdk-151--155) sections do not
+[1.4.1 – 1.5.0](#cursor-sdk-141--150), [1.5.1 – 1.5.5](#cursor-sdk-151--155) and
+[1.6.0](#cursor-sdk-160) sections do not
 apply there. It describes the AI SDK v7 behavior implemented on `main`; rows that differ for the
 `ai-sdk-v6` branch are marked.
 
@@ -29,25 +30,25 @@ that a warning or typed error exists.
 
 ## Prompt and inputs
 
-| AI SDK feature                                  | Classification                                                                                       | Implemented behavior                                                                                                                                                                                                                              |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| System role                                     | **UNSUPPORTED-ERROR** by default; **EMULATED** with `'prefix'`; **UNSUPPORTED-WARN** with `'ignore'` | AI SDK system messages are not automatically mapped to the local-only, access-gated Cursor harness replacement; configure `settings.systemPrompt` explicitly. `systemMessageMode` controls rejection, lossy XML-like text prefixing, or omission. |
-| User text                                       | **SUPPORTED**                                                                                        | Joined into `SDKUserMessage.text`.                                                                                                                                                                                                                |
-| User image with inline data                     | **SUPPORTED**                                                                                        | `Uint8Array`, base64 string, or base64 data URL becomes `SDKImage { data, mimeType }`.                                                                                                                                                            |
-| User image URL                                  | **SUPPORTED**                                                                                        | HTTP(S) URL becomes `SDKImage { url }`; advertised through `supportedUrls['image/*']`. V7 uses tagged URL data; v6 uses `URL`.                                                                                                                    |
-| User image provider reference (v7 only)         | **UNSUPPORTED-WARN**                                                                                 | Dropped with feature `prompt.user.file.reference`.                                                                                                                                                                                                |
-| User image backed by tagged text data (v7 only) | **UNSUPPORTED-WARN**                                                                                 | Dropped with feature `prompt.user.file.text`.                                                                                                                                                                                                     |
-| Non-image user file                             | **UNSUPPORTED-WARN**                                                                                 | Dropped; Cursor's structured user message accepts images, not arbitrary files.                                                                                                                                                                    |
-| One effective user turn                         | **SUPPORTED**                                                                                        | Converted directly.                                                                                                                                                                                                                               |
-| Arbitrary multi-turn history                    | **UNSUPPORTED-ERROR** by default; **EMULATED** with `'ignore'` or `'flatten'`                        | Cursor holds native history in an agent session. Ignore sends only the newest user turn; flatten serializes roles and tool data into text.                                                                                                        |
-| Earlier image in flattened history              | **EMULATED**                                                                                         | Replaced with `[image omitted]`; only images in the latest user turn are attached.                                                                                                                                                                |
-| Assistant reasoning in flattened history        | **UNSUPPORTED-WARN**                                                                                 | Omitted with feature `prompt.assistant.reasoning`.                                                                                                                                                                                                |
-| Assistant reasoning-file (v7 only)              | **UNSUPPORTED-WARN**                                                                                 | Omitted with feature `prompt.assistant.reasoning-file`.                                                                                                                                                                                           |
-| Assistant custom content (v7 only)              | **UNSUPPORTED-WARN**                                                                                 | Omitted with feature `prompt.assistant.custom`.                                                                                                                                                                                                   |
-| Assistant file in flattened history             | **UNSUPPORTED-WARN**                                                                                 | Omitted with feature `prompt.assistant.file`. This row reflects the actual converter in addition to the original spec table.                                                                                                                      |
-| Tool approval response in history               | **UNSUPPORTED-ERROR** under the default history policy; **UNSUPPORTED (silent)** in flatten mode     | Cursor's approval/request surface is not connected to the AI SDK approval protocol. Flattening drops the control-plane part.                                                                                                                      |
-| Message/part-level `providerOptions`            | **UNSUPPORTED (silent)**                                                                             | Only call-level `providerOptions.cursor` is parsed.                                                                                                                                                                                               |
-| Empty prompt / no user text or image            | **UNSUPPORTED-ERROR**                                                                                | `UnsupportedFunctionalityError` with functionality `prompt.empty`.                                                                                                                                                                                |
+| AI SDK feature                                  | Classification                                                                                       | Implemented behavior                                                                                                                                                                                                                        |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| System role                                     | **UNSUPPORTED-ERROR** by default; **EMULATED** with `'prefix'`; **UNSUPPORTED-WARN** with `'ignore'` | AI SDK system messages are not automatically mapped to the local-only, access-gated Cursor system prompt; configure `settings.systemPrompt` explicitly. `systemMessageMode` controls rejection, lossy XML-like text prefixing, or omission. |
+| User text                                       | **SUPPORTED**                                                                                        | Joined into `SDKUserMessage.text`.                                                                                                                                                                                                          |
+| User image with inline data                     | **SUPPORTED**                                                                                        | `Uint8Array`, base64 string, or base64 data URL becomes `SDKImage { data, mimeType }`.                                                                                                                                                      |
+| User image URL                                  | **SUPPORTED**                                                                                        | HTTP(S) URL becomes `SDKImage { url }`; advertised through `supportedUrls['image/*']`. V7 uses tagged URL data; v6 uses `URL`.                                                                                                              |
+| User image provider reference (v7 only)         | **UNSUPPORTED-WARN**                                                                                 | Dropped with feature `prompt.user.file.reference`.                                                                                                                                                                                          |
+| User image backed by tagged text data (v7 only) | **UNSUPPORTED-WARN**                                                                                 | Dropped with feature `prompt.user.file.text`.                                                                                                                                                                                               |
+| Non-image user file                             | **UNSUPPORTED-WARN**                                                                                 | Dropped; Cursor's structured user message accepts images, not arbitrary files.                                                                                                                                                              |
+| One effective user turn                         | **SUPPORTED**                                                                                        | Converted directly.                                                                                                                                                                                                                         |
+| Arbitrary multi-turn history                    | **UNSUPPORTED-ERROR** by default; **EMULATED** with `'ignore'` or `'flatten'`                        | Cursor holds native history in an agent session. Ignore sends only the newest user turn; flatten serializes roles and tool data into text.                                                                                                  |
+| Earlier image in flattened history              | **EMULATED**                                                                                         | Replaced with `[image omitted]`; only images in the latest user turn are attached.                                                                                                                                                          |
+| Assistant reasoning in flattened history        | **UNSUPPORTED-WARN**                                                                                 | Omitted with feature `prompt.assistant.reasoning`.                                                                                                                                                                                          |
+| Assistant reasoning-file (v7 only)              | **UNSUPPORTED-WARN**                                                                                 | Omitted with feature `prompt.assistant.reasoning-file`.                                                                                                                                                                                     |
+| Assistant custom content (v7 only)              | **UNSUPPORTED-WARN**                                                                                 | Omitted with feature `prompt.assistant.custom`.                                                                                                                                                                                             |
+| Assistant file in flattened history             | **UNSUPPORTED-WARN**                                                                                 | Omitted with feature `prompt.assistant.file`. This row reflects the actual converter in addition to the original spec table.                                                                                                                |
+| Tool approval response in history               | **UNSUPPORTED-ERROR** under the default history policy; **UNSUPPORTED (silent)** in flatten mode     | Cursor's approval/request surface is not connected to the AI SDK approval protocol. Flattening drops the control-plane part.                                                                                                                |
+| Message/part-level `providerOptions`            | **UNSUPPORTED (silent)**                                                                             | Only call-level `providerOptions.cursor` is parsed.                                                                                                                                                                                         |
+| Empty prompt / no user text or image            | **UNSUPPORTED-ERROR**                                                                                | `UnsupportedFunctionalityError` with functionality `prompt.empty`.                                                                                                                                                                          |
 
 ## Tools
 
@@ -159,7 +160,7 @@ path: usage still comes from `turn-ended` deltas and terminal `RunResult.usage`,
 the run being reported rather than to the agent's lifetime.
 
 `@cursor/sdk` declares `toTokenUsage` and `sumTokenUsage` in its internal `usage-types.d.ts`, but
-`@cursor/sdk@1.5.5` still does not export those functions from its public package entry point. The
+`@cursor/sdk@1.6.0` still does not export those functions from its public package entry point. The
 provider therefore performs the same documented field-wise fallback calculation locally rather than
 importing a non-exported subpath.
 
@@ -306,8 +307,8 @@ Options:
   local agent creation. Cursor calls it with `{ state: 'reconnecting', attempt, trigger? }` when a
   local run commits to a non-immediate transport retry and with `{ state: 'connected' }` once the
   retried attempt makes progress. The delta stream is quiet in between, so an application can pause
-  its own idle timeout. Cursor does not persist the listener, and like the rest of `settings.local`
-  it is not sent on `agentId` resume; pass it through `sdkAgentOptions.local` there. The resume
+  its own idle timeout. Cursor does not persist the listener. To supply it on `agentId` resume,
+  pass it through `sdkAgentOptions.local`. The resume
   cache keys it by function identity. Its per-send replacement on `LocalSendOptions` is
   known-excluded: the provider maps only `force` per call.
 - `local.onMcpAuthRequest` (1.4.2): known-excluded on both `LocalAgentOptions` and
@@ -488,6 +489,36 @@ Other surface changes, none used by the provider:
   unchanged.
 - `SDKAgentInfo` (`runtime: 'cloud'`) gains `env.id?: string` (1.5.1); the provider does not call
   `Cursor.agents.get/list`.
+
+## Cursor SDK 1.6.0
+
+Compared the published declarations and runtime with `1.5.5`. The provider tests exercise mocked
+agent calls and recorded events. The live results above apply to the versions indicated.
+
+- **Mapped** `LocalAgentOptions.onToolApproval` through `local.onToolApproval` on creation and
+  resume together with the configured `sandboxOptions` and `autoReview` controls. A handler
+  can decide operations Cursor asks about, including in subagents. It does
+  not implement the AI SDK approval protocol. The provider separates resumed handles by effective
+  callback identity, sandbox options and Auto-review policy.
+- **Known-excluded** `LocalSendOptions.onToolApproval`. Per-call provider options are JSON values
+  and cannot carry a function. Only `force` is mapped under `SendOptions.local`.
+- **Known-excluded** `SendOptions.outputSchema`. Cursor requires a local Claude, GPT or Grok
+  model and a JSON Schema with root `type: 'object'`. It checks the final reply after the last
+  tool call. AI SDK JSON requests can be schema-less or use other root types, and the provider
+  streams intermediate text too. It keeps the existing warning and client-side validation.
+  Cursor's optional `RunResult.structuredOutput`, `structured_output_not_json` and
+  `structured_output_schema_mismatch` apply only to sends with that option.
+- **Mapped** the new `systemPrompt: { append: string }` form alongside replacement strings.
+  Both require non-blank text, local agents and account access.
+- The `SendOptions.limits` comment dropped its account-access note. The `1.6.0` runtime still
+  recognizes the server's account-access refusal, so the provider retains the run-limit warning.
+- **Excluded** rotating `CursorCredentialProvider` functions from `apiKey`. The provider still
+  resolves an explicit string or `CURSOR_API_KEY` and rejects `sdkAgentOptions.apiKey`.
+- **Events unchanged**. The `InteractionUpdate` and `NestedTaskUpdate` declarations and their
+  tool-call variants are unchanged. No new delta represents approvals or structured output.
+  Both event guards and the fail-closed handling of unknown semantic events remain in place.
+- Cursor passes the optional cancellation signal in `SDKCustomToolContext` directly to custom
+  tools. The new Project, webhook and tool helper APIs are outside this provider's surface.
 
 ## Related documents
 

@@ -202,6 +202,42 @@ describe('cursorSettingsSchema', () => {
     ).toBe(false);
   });
 
+  it('checks approval callbacks on both paths and rejects ignored policies', () => {
+    const local: CursorLocalSettings = {
+      onToolApproval: async () => ({ kind: 'rejected', reason: 'Denied' }),
+    };
+    expect(cursorSettingsSchema.parse({ local }).local).toEqual(local);
+    for (const invalid of [
+      { local: { onToolApproval: true } },
+      { sdkAgentOptions: { local: { onToolApproval: 'yes' } } },
+      { sdkAgentOptions: { onToolApproval: local.onToolApproval } },
+      { local, sdkAgentOptions: { local: { cwd: '/repo' } } },
+      { local, sdkAgentOptions: { local: undefined } },
+      { local, agentId: 'bc-cloud' },
+      { agentId: 'bc-cloud', sdkAgentOptions: { local } },
+      { agent: fakeAgent, local },
+      { local, sdkAgentOptions: { cloud: {} } },
+      { agent: fakeAgent, sdkAgentOptions: { local } },
+      { cloud: {}, sdkAgentOptions: { local } },
+    ]) {
+      expect(cursorSettingsSchema.safeParse(invalid).success).toBe(false);
+    }
+  });
+
+  it('rejects send-only outputSchema and non-string credentials', () => {
+    const outputSchema = { type: 'object' };
+    expect(cursorSettingsSchema.safeParse({ outputSchema }).success).toBe(false);
+    expect(() => cursorSettingsSchema.parse({ sdkAgentOptions: { outputSchema } })).toThrow(
+      /send option/
+    );
+    expect(() =>
+      cursorSettingsSchema.parse({ sdkAgentOptions: { onToolApproval: vi.fn() } })
+    ).toThrow(/under local/);
+    expect(
+      cursorSettingsSchema.safeParse({ apiKey: async () => ({ token: 'test' }) }).success
+    ).toBe(false);
+  });
+
   it('accepts local.loadParentRules and local.onMcpElicitation and rejects invalid values', () => {
     const onMcpElicitation = async () => ({ action: 'decline' as const });
     const local: CursorLocalSettings = { loadParentRules: false, onMcpElicitation };
@@ -384,6 +420,9 @@ describe('cursorProviderOptionsSchema', () => {
     { limits: { maxSteps: 0 } },
     { limits: { maxOutputTokens: 1.5 } },
     { localForce: 'yes' },
+    { outputSchema: { type: 'object' } },
+    { onToolApproval: true },
+    { local: { onToolApproval: true } },
     { extra: true },
   ])('rejects invalid per-call options %#', (value) => {
     expect(cursorProviderOptionsSchema.safeParse(value).success).toBe(false);
@@ -391,6 +430,48 @@ describe('cursorProviderOptionsSchema', () => {
 });
 
 describe('mergeCursorSettings', () => {
+  it('does not silently lose a default approval callback when replacing local options', () => {
+    const local = { onToolApproval: async () => ({ kind: 'approved' as const }) };
+    expect(() => mergeCursorSettings({ local }, { local: { cwd: '/other' } })).toThrow(
+      /onToolApproval/
+    );
+    expect(() =>
+      mergeCursorSettings({ sdkAgentOptions: { local } }, { sdkAgentOptions: {} })
+    ).toThrow(/onToolApproval/);
+    expect(
+      mergeCursorSettings({ local }, { local: { ...local, cwd: '/other' } }).local?.onToolApproval
+    ).toBe(local.onToolApproval);
+  });
+
+  it.each([true, false])(
+    'requires explicit approval controls when replacing local settings (%s)',
+    (enabled) => {
+      const local = {
+        onToolApproval: async () => ({ kind: 'rejected' as const, reason: 'Denied' }),
+      };
+      for (const [control, field] of [
+        [{ sandboxOptions: { enabled } }, /sandboxOptions/],
+        [{ autoReview: enabled }, /autoReview/],
+      ] as const) {
+        const policy = { ...local, ...control };
+        expect(() => mergeCursorSettings({ local: policy }, { local })).toThrow(field);
+        expect(() =>
+          mergeCursorSettings(
+            { sdkAgentOptions: { local: policy } },
+            { sdkAgentOptions: { local } }
+          )
+        ).toThrow(field);
+        expect(() =>
+          cursorSettingsSchema.parse({ local: policy, sdkAgentOptions: { local } })
+        ).toThrow(field);
+        expect(
+          cursorSettingsSchema.safeParse({ local: policy, sdkAgentOptions: { local: policy } })
+            .success
+        ).toBe(true);
+      }
+    }
+  );
+
   it('uses model settings over defaults and shallow-replaces nested objects', () => {
     const defaults: CursorSettings = {
       mode: 'agent',

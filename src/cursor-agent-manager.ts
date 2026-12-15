@@ -89,6 +89,22 @@ function objectIdentity(value: object | undefined): number | null {
   return identity;
 }
 
+// Cursor does not persist the approval policy. Forward the handler together with
+// the controls that determine which operations reach it, without replaying cwd,
+// custom tools or other creation settings. An explicit SDK local object wins.
+function resumeLocalOptions(settings: CursorSettings): LocalAgentOptions | undefined {
+  if (settings.sdkAgentOptions && 'local' in settings.sdkAgentOptions) {
+    return settings.sdkAgentOptions.local;
+  }
+  if (!settings.local?.onToolApproval) return undefined;
+  const { onToolApproval, autoReview, sandboxOptions } = settings.local;
+  return {
+    onToolApproval,
+    ...(autoReview !== undefined ? { autoReview } : {}),
+    ...(sandboxOptions !== undefined ? { sandboxOptions } : {}),
+  };
+}
+
 /**
  * Resume handles must not be shared across different prompts or tool restrictions.
  * Include effective escape-hatch overrides so the key matches the SDK options.
@@ -100,14 +116,15 @@ function objectIdentity(value: object | undefined): number | null {
  * effective configuration (including per-server `skills` policy and removals) is included in the
  * key. `hostMcpBridgeUrls` selects which MCP URLs bypass the local admin MCP policy.
  * `onMcpAuthRequest` answers the agent's MCP sign-in requests, `onMcpElicitation` handles MCP URL
- * elicitation challenges, and `onConnectionStateChange` is the caller's retry listener. The SDK
- * keeps these on the handle and does not persist them, so they are keyed by function identity: a
- * handle resumed with one callback must not serve another. `loadParentRules` controls whether extra
- * workspace `dirs` load ancestor `AGENTS.md` files and is likewise not persisted.
+ * elicitation challenges, `onToolApproval` decides local operations, and `onConnectionStateChange`
+ * is the caller's retry listener. The SDK keeps these on the handle, so they are keyed by
+ * function identity. Sandbox and Auto-review settings affect which operations ask for approval.
+ * `loadParentRules` controls whether extra workspace `dirs` load ancestor `AGENTS.md` files
+ * and is likewise not persisted.
  */
 export function resumeCacheKey(agentId: string, settings: CursorSettings): string {
   const effective = { ...settings, ...settings.sdkAgentOptions };
-  const local = settings.sdkAgentOptions?.local;
+  const local = resumeLocalOptions(settings);
   return JSON.stringify({
     agentId,
     systemPrompt: effective.systemPrompt ?? null,
@@ -123,6 +140,9 @@ export function resumeCacheKey(agentId: string, settings: CursorSettings): strin
     hostMcpBridgeUrls: local?.hostMcpBridgeUrls ? [...local.hostMcpBridgeUrls].sort() : null,
     onMcpAuthRequest: objectIdentity(local?.onMcpAuthRequest),
     onMcpElicitation: objectIdentity(local?.onMcpElicitation),
+    onToolApproval: objectIdentity(local?.onToolApproval),
+    autoReview: local?.autoReview ?? null,
+    sandboxOptions: canonicalizeJson(local?.sandboxOptions),
     onConnectionStateChange: objectIdentity(local?.onConnectionStateChange),
   });
 }
@@ -146,6 +166,9 @@ export class CursorAgentManager {
       const effective = { ...options.settings, ...options.settings.sdkAgentOptions };
       if (resumeId.startsWith('bc-') && effective.systemPrompt !== undefined) {
         throw new Error('systemPrompt is supported only by local Cursor agents');
+      }
+      if (resumeId.startsWith('bc-') && effective.local?.onToolApproval) {
+        throw new Error('onToolApproval is supported only by local Cursor agents');
       }
       const cacheKey = resumeCacheKey(resumeId, options.settings);
       const agentPromise = this.resumeAgent(resumeId, options);
@@ -256,8 +279,10 @@ export class CursorAgentManager {
 
   private resumeOptions(agentId: string, options: AcquireAgentOptions): Partial<AgentOptions> {
     const { settings } = options;
+    const local = resumeLocalOptions(settings);
     return {
       apiKey: options.apiKey,
+      ...(local ? { local } : {}),
       ...(settings.teamId !== undefined ? { teamId: settings.teamId } : {}),
       ...(settings.mcpServers ? { mcpServers: settings.mcpServers } : {}),
       ...(settings.agents ? { agents: settings.agents } : {}),

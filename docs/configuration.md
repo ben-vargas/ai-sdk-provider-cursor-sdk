@@ -97,11 +97,12 @@ current mode.
 
 ### Custom Cursor system prompt
 
-#### `systemPrompt?: string`
+#### `systemPrompt?: string | { append: string }`
 
-Explicitly replace the main local agent loop's entire built-in harness prompt. Configure this
-on the model or in `defaultSettings`; it is forwarded to both `Agent.create` and `Agent.resume`.
-The value must contain non-whitespace text, and its original whitespace is preserved.
+Pass `systemPrompt: { append: 'Follow the project conventions.' }` to extend the local agent's
+built-in prompt while keeping Cursor's tool-use guidance. A string replaces the entire prompt.
+Both forms preserve whitespace and require non-blank text. Configure the prompt on the model or
+in `defaultSettings`. The provider forwards it to both `Agent.create` and `Agent.resume`.
 
 ```ts
 const model = cursor('auto', {
@@ -111,7 +112,7 @@ const model = cursor('auto', {
 });
 ```
 
-This replaces Cursor's coding-assistant identity, tool-use protocol, and communication guidance.
+A string replaces Cursor's coding-assistant identity, tool-use protocol, and communication guidance.
 Callers must supply the guidance their agent needs. Tool schemas, ambient rules/skills/user context,
 and subagent prompts remain controlled by Cursor. Server access is gated: accounts without access
 receive an `InvalidArgument` on the first send. Cloud agents do not support this option.
@@ -144,6 +145,7 @@ Local runtime options:
 | `enableAgentRetries`      | `boolean`                                                          | Cursor transport/stall retry policy.                                                                                                                                            |
 | `onConnectionStateChange` | `(state: SDKConnectionState) => void`                              | Listener for local transport retries (`@cursor/sdk` 1.4.2+). Applied at creation; see below for resume.                                                                         |
 | `onMcpElicitation`        | `McpElicitationHandler`                                            | Handles local MCP `elicitation/create` (`mode: 'url'`) challenges (`@cursor/sdk` 1.5.5+). Applied at creation; see below for resume.                                            |
+| `onToolApproval`          | `ToolApprovalHandler`                                              | Decides local operations when Cursor asks, on creation and explicit resume (`@cursor/sdk` 1.6.0+).                                                                              |
 
 Cursor's `local.subagentInherit` (`@cursor/sdk` 1.0.35+) is not modeled here. It takes executor
 objects typed against unpublished SDK interfaces; pass it through `sdkAgentOptions.local` if you
@@ -163,7 +165,7 @@ resumed handles are keyed by the URL list.
 Cursor calls `local.onConnectionStateChange` with `{ state: 'reconnecting', attempt, trigger? }`
 when a local run commits to a transport retry and with `{ state: 'connected' }` once the retried
 attempt makes progress, so an application can pause its own idle timeout in between. Cursor does
-not persist the listener, and `settings.local` is not sent on `agentId` resume: pass it through
+not persist the listener, and this setting is omitted on `agentId` resume. Pass it through
 `sdkAgentOptions.local` there. Resumed handles are keyed by the listener's identity, so reuse one
 function to share a resumed handle.
 
@@ -174,9 +176,27 @@ through `sdkAgentOptions.local`, resumed handles are keyed by the handler's iden
 `local.onMcpElicitation` (`@cursor/sdk` 1.5.5+) handles local MCP `elicitation/create` challenges
 (currently `mode: 'url'`), advertising `elicitation.url` during MCP `initialize` and retrying the
 tool call when accepted (unset or returning `undefined` declines). Cursor does not persist the
-handler, and `settings.local` is not sent on `agentId` resume: pass it through
+handler, and this setting is omitted on `agentId` resume. Pass it through
 `sdkAgentOptions.local` there. Resumed handles are keyed by the handler's identity. Its per-send
 replacement on `LocalSendOptions` is not exposed.
+
+`local.onToolApproval` receives a request and `{ signal }`. Return an asynchronous decision such as
+`{ kind: 'rejected', reason: 'Outside the allowed workspace' }`. Cursor sends the reason to the
+model. Handle unknown request kinds explicitly. The SDK can ask about shell commands, writes,
+deletes, reads outside the workspace and MCP operations, including in subagents. With a sandbox
+or Auto-review, the handler can approve operations that would otherwise be refused. It never
+covers custom tools and does not intercept every operation. This callback is independent of
+AI SDK tool approval messages.
+
+The provider forwards the handler on local creation and resume. For an injected agent, configure
+it directly on that agent. A cloud target or a shallow override that would drop the handler fails
+validation. When replacing `local`, include the handler and repeat any previously specified
+`sandboxOptions` or `autoReview` settings, including explicit `false` values. Omitting
+`sandboxOptions` can restore the user's ambient sandbox policy and change when Cursor asks.
+Within a layer, `sdkAgentOptions.local` takes precedence over `local`. If provider defaults set
+`sdkAgentOptions.local.onToolApproval`, override the policy at that same path on the model.
+The provider rejects inherited SDK defaults that would mask a model's handler, Auto-review
+choice, sandbox setting or sandbox helper path. Per-call options cannot replace the handler.
 
 Define any of these callbacks once and reuse it across models that resume the same agent. A new
 function for each model instance resumes another handle, and the provider keeps every resumed handle
@@ -195,9 +215,10 @@ different path fails, and one that passes none reuses it.
 When both `local` and `cloud` are absent, the provider explicitly creates with `local: {}` rather
 than relying on undocumented omit-both behavior.
 
-`settings.local` is applied when creating an agent. On explicit `agentId` resume, the implementation
-passes auth, `teamId`, MCP servers, subagents, `systemPrompt`, `tools` / `disallowedTools`, and `sdkAgentOptions`; provide
-advanced resume-only local routing such as a custom store through `sdkAgentOptions.local`.
+On explicit `agentId` resume, the provider passes `settings.local.onToolApproval` together with
+its `sandboxOptions` and `autoReview` values. Without a handler, `settings.local` remains
+creation-only. To supply other resume options such as a custom store, use `sdkAgentOptions.local`
+and repeat the entire approval policy there.
 
 #### `cloud?: CloudAgentOptions`
 
@@ -411,6 +432,10 @@ keys:
 - `agentId`
 - creation-time `idempotencyKey`
 
+The provider also rejects `sdkAgentOptions.outputSchema`, an unsupported send option, and
+`sdkAgentOptions.onToolApproval`, which belongs under `local`. The `local` override replaces the
+whole local configuration, including the approval policy.
+
 The exposed `settings.idempotencyKey` is a send-level key; it is deliberately separate from Cursor's
 cloud-only creation-time key.
 
@@ -483,6 +508,9 @@ Message- and content-part-level provider options are not interpreted.
 - Inline `McpServerConfig` records inside `agents.*.mcpServers` (string references only)
 - Blank `agentId`
 - Managed keys inside `sdkAgentOptions`
+- `sdkAgentOptions.outputSchema` or `sdkAgentOptions.onToolApproval`
+- An approval handler on an injected or cloud agent, a masked or discarded handler, or an
+  override that drops a specified sandbox or Auto-review setting while using a handler
 - Unknown keys or invalid nested shapes
 
 See [sessions.md](sessions.md) for lifecycle behavior and [troubleshooting.md](troubleshooting.md)

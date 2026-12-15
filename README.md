@@ -20,7 +20,7 @@ AI SDK v7 primitives.
 
 | Provider | AI SDK                 | Cursor SDK          | Branch      | npm tag     |
 | -------- | ---------------------- | ------------------- | ----------- | ----------- |
-| `1.x`    | v7 (`LanguageModelV4`) | `@cursor/sdk@1.5.5` | `main`      | `latest`    |
+| `1.x`    | v7 (`LanguageModelV4`) | `@cursor/sdk@1.6.0` | `main`      | `latest`    |
 | `0.x`    | v6 (`LanguageModelV3`) | `@cursor/sdk@1.4.0` | `ai-sdk-v6` | `ai-sdk-v6` |
 
 The `main` branch and `latest` npm tag target AI SDK v7. The `ai-sdk-v6` branch and matching npm
@@ -248,7 +248,7 @@ top-level key; nested objects are shallow-replaced, not deep-merged.
 | `mcpServers`                         | `Record<string, McpServerConfig>`       | —                | Creation/resume-time inline MCP servers                                       |
 | `agents`                             | `Record<string, CursorAgentDefinition>` | —                | Inline Cursor subagents (string `mcpServers` references only)                 |
 | `promptHistoryMode`                  | `'reject' \| 'ignore' \| 'flatten'`     | `'reject'`       | Arbitrary-history policy                                                      |
-| `systemPrompt`                       | `string`                                | unset            | Explicit local Cursor harness replacement; requires server access             |
+| `systemPrompt`                       | `string \| { append: string }`          | unset            | Replace or extend the local Cursor prompt. Requires server access.            |
 | `systemMessageMode`                  | `'reject' \| 'ignore' \| 'prefix'`      | `'reject'`       | System-message policy                                                         |
 | `modelParams`                        | `{ id: string; value: string }[]`       | —                | Cursor model parameters                                                       |
 | `limits`                             | `CursorRunLimits`                       | —                | Default local-only, account-gated run caps (`maxSteps` / `maxOutputTokens`)   |
@@ -260,6 +260,11 @@ top-level key; nested objects are shallow-replaced, not deep-merged.
 | `onDeltaEvent`                       | callback                                | —                | Observe each raw Cursor delta before normalization                            |
 | `onRunCreated`                       | callback                                | —                | Receive the live `Run` handle                                                 |
 | `onRunResult`                        | callback                                | —                | Receive the terminal `RunResult`                                              |
+
+Set `local.onToolApproval` to decide operations Cursor asks about on local creation and resume.
+It never covers custom tools. On resume the provider carries the handler together with its
+`sandboxOptions` and `autoReview` settings. If you replace `local` with `sdkAgentOptions.local`
+to specify a store or working directory, include the whole approval policy there too.
 
 The `sdkAgentOptions` keys `model`, `apiKey`, `agentId`, and creation-time `idempotencyKey` are
 provider-managed and rejected. See the full [configuration reference](docs/configuration.md).
@@ -295,9 +300,9 @@ Unknown keys are rejected before an SDK call starts.
 
 ## Structured output
 
-Cursor does not expose native schema-constrained output through this SDK. AI SDK JSON/object output
-requests are treated as plain text and receive an `unsupported` warning. You can prompt for JSON and
-let the AI SDK parse and validate it, but generation is not constrained and can still fail validation:
+Cursor SDK 1.6.0 supports `outputSchema` for the final reply on selected local models with an
+object-root schema. The provider leaves this option unset. AI SDK JSON requests receive an
+`unsupported` warning. Prompt for JSON and handle client-side validation failures.
 
 ```ts
 import { generateText, Output } from 'ai';

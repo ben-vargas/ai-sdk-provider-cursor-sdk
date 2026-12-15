@@ -114,8 +114,8 @@ and non-automatic `toolChoice` is ignored. Configure Cursor `customTools` (local
 
 ## Structured output warning or parse failure
 
-`responseFormat: { type: 'json' }` always receives an unsupported warning. Cursor does not perform
-schema-constrained decoding through this SDK. Prompting for JSON may work, but parsing/validation can
+`responseFormat: { type: 'json' }` always receives an unsupported warning. The provider leaves
+Cursor's local-only `outputSchema` unset. Prompting for JSON may work, but parsing/validation can
 fail. Catch the AI SDK parse/validation error or use a repair/retry strategy appropriate to your
 application.
 
@@ -140,7 +140,7 @@ retryable protocol-consistency `APICallError`. This usually indicates drift in `
 Actions:
 
 1. Record `error.data`, especially code, request ID, operation, and prompt excerpt.
-2. Reproduce against the pinned `@cursor/sdk@1.5.5`.
+2. Reproduce against the pinned `@cursor/sdk@1.6.0`.
 3. Inspect the weekly canary against `@cursor/sdk@latest`.
 4. Update event handling and its compile-time drift guard before bumping the pin.
 

@@ -66,7 +66,7 @@ export function generateAllWarnings(
     warnings.push(
       unsupported(
         'responseFormat',
-        'Cursor SDK has no schema-constrained output; the JSON responseFormat is ignored and the call is treated as plain text. Validate client-side.'
+        'This provider does not map JSON responseFormat to Cursor outputSchema. The reply is plain text. Validate JSON client-side.'
       )
     );
   }

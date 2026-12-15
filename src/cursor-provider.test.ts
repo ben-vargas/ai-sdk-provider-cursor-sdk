@@ -6,7 +6,11 @@ import {
 import { CursorLanguageModel } from './cursor-language-model.js';
 import { createCursor, cursor } from './cursor-provider.js';
 import { FakeSDKAgent, loadDeltaFixture } from './__tests__/fixtures/fake-cursor-sdk.js';
-import { mockAgentCreate, resetCursorSdkMock } from './__tests__/fixtures/mock-cursor-sdk.js';
+import {
+  mockAgentCreate,
+  mockAgentResume,
+  resetCursorSdkMock,
+} from './__tests__/fixtures/mock-cursor-sdk.js';
 
 const prompt: LanguageModelV4CallOptions = {
   prompt: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }],
@@ -74,6 +78,75 @@ describe('createCursor', () => {
   it('does not expose the removed V3 textEmbeddingModel alias', () => {
     const provider = createCursor({ logger: false });
     expect('textEmbeddingModel' in provider).toBe(false);
+  });
+
+  it('rejects an inherited escape hatch that would mask a model approval handler', () => {
+    const approve = async () => ({ kind: 'approved' as const });
+    const reject = async () => ({ kind: 'rejected' as const, reason: 'Denied' });
+    const provider = createCursor({
+      defaultSettings: { sdkAgentOptions: { local: { onToolApproval: approve } } },
+    });
+    expect(() => provider('auto', { local: { onToolApproval: reject } })).toThrow(/onToolApproval/);
+    expect(() => provider('auto', { local: { onToolApproval: approve } })).not.toThrow();
+    expect(() =>
+      provider('auto', { sdkAgentOptions: { local: { onToolApproval: reject } } })
+    ).not.toThrow();
+    expect(mockAgentCreate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ autoReview: false }, { autoReview: true }],
+    [{ autoReview: true }, { autoReview: false }],
+    [{ sandboxOptions: { enabled: false } }, { sandboxOptions: { enabled: true } }],
+    [{ sandboxOptions: { enabled: true } }, { sandboxOptions: { enabled: false } }],
+    [
+      { sandboxOptions: { enabled: true, binaryPath: '/a' } },
+      { sandboxOptions: { enabled: true, binaryPath: '/b' } },
+    ],
+  ])('rejects inherited SDK settings that mask model approval controls %#', (defaults, model) => {
+    const onToolApproval = async () => ({ kind: 'rejected' as const, reason: 'Denied' });
+    const provider = createCursor({
+      defaultSettings: { sdkAgentOptions: { local: { ...defaults, onToolApproval } } },
+    });
+    expect(() => provider('auto', { local: model })).toThrow(/sdkAgentOptions.local/);
+    expect(() =>
+      provider('auto', { agentId: 'local', local: { ...model, onToolApproval } })
+    ).toThrow(/sdkAgentOptions.local/);
+    expect(() => provider('auto', { local: { ...defaults, onToolApproval } })).not.toThrow();
+    expect(() =>
+      provider('auto', { sdkAgentOptions: { local: { ...model, onToolApproval } } })
+    ).not.toThrow();
+  });
+
+  it('reports malformed SDK overrides through normal settings validation', () => {
+    const provider = createCursor();
+    expect(() => provider('auto', { sdkAgentOptions: 'bad' as never })).toThrow(
+      /^Invalid Cursor settings: sdkAgentOptions:/
+    );
+    expect(() =>
+      provider('auto', {
+        local: {
+          onToolApproval: async () => ({ kind: 'approved' as const }),
+          sandboxOptions: null as never,
+        },
+      })
+    ).toThrow(/^Invalid Cursor settings: local.sandboxOptions:/);
+  });
+
+  it('uses the local resume target for approvals even with cloud creation defaults', async () => {
+    mockAgentResume.mockResolvedValue(new FakeSDKAgent(loadDeltaFixture('text-only')));
+    const provider = createCursor({ apiKey: 'key', defaultSettings: { cloud: {} } });
+    const local = { onToolApproval: async () => ({ kind: 'rejected' as const, reason: 'Denied' }) };
+    try {
+      const model = provider('auto', { agentId: 'agent-local', sdkAgentOptions: { local } });
+      await model.doGenerate(prompt);
+      expect(mockAgentResume).toHaveBeenCalledWith('agent-local', { apiKey: 'key', local });
+      expect(() =>
+        provider('auto', { agentId: 'agent-local', sdkAgentOptions: { local, cloud: {} } })
+      ).toThrow(/onToolApproval/);
+    } finally {
+      await provider.close();
+    }
   });
 
   it('resolves API keys in model, provider, then environment precedence', async () => {

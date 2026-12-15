@@ -48,11 +48,13 @@ describe('CursorAgentManager acquisition and ownership', () => {
     const customTool = { execute: vi.fn(() => 'ok') };
     const onConnectionStateChange = vi.fn();
     const onMcpElicitation = vi.fn(async () => ({ action: 'decline' as const }));
+    const onToolApproval = vi.fn(async () => ({ kind: 'rejected' as const, reason: 'Denied' }));
     const sandboxOptions = { enabled: true, binaryPath: '/opt/cursor/cursorsandbox' };
     const scope = await manager.acquire(
       acquireOptions({
         settings: {
           agentName: 'Provider agent',
+          systemPrompt: { append: '  Check the tests first.  ' },
           teamId: 42,
           mode: 'plan',
           local: {
@@ -63,6 +65,7 @@ describe('CursorAgentManager acquisition and ownership', () => {
             sandboxOptions,
             onConnectionStateChange,
             onMcpElicitation,
+            onToolApproval,
           },
           customTools: { custom: customTool },
           tools: ['shell', 'read'],
@@ -83,6 +86,7 @@ describe('CursorAgentManager acquisition and ownership', () => {
       model: { id: 'composer-2.5', params: [{ id: 'fast', value: 'true' }] },
       apiKey: 'cursor-key',
       name: 'Provider agent',
+      systemPrompt: { append: '  Check the tests first.  ' },
       teamId: 42,
       mode: 'agent',
       local: {
@@ -93,6 +97,7 @@ describe('CursorAgentManager acquisition and ownership', () => {
         sandboxOptions,
         onConnectionStateChange,
         onMcpElicitation,
+        onToolApproval,
         customTools: { custom: customTool },
       },
       tools: ['shell', 'read'],
@@ -297,6 +302,61 @@ describe('CursorAgentManager acquisition and ownership', () => {
     );
   });
 
+  it('resumes with the effective approval handler and isolates different policies', async () => {
+    mockAgentResume.mockImplementation(async () => fakeAgent());
+    const manager = new CursorAgentManager(noopLogger);
+    const reject = async () => ({ kind: 'rejected' as const, reason: 'Denied' });
+    const approve = async () => ({ kind: 'approved' as const });
+    const local = { onToolApproval: reject, cwd: '/creation-only' };
+    const acquire = (settings: CursorSettings, agentId = 'agent-1') =>
+      manager.acquire(acquireOptions({ settings, callOptions: { agentId } }));
+
+    const first = await acquire({ local });
+    const same = await acquire({ sdkAgentOptions: { local: { onToolApproval: reject } } });
+    const other = await acquire({ local, sdkAgentOptions: { local: { onToolApproval: approve } } });
+    const absent = await acquire({});
+    expect(same.agent).toBe(first.agent);
+    expect(other.agent).not.toBe(first.agent);
+    expect(absent.agent).not.toBe(first.agent);
+    expect(mockAgentResume.mock.calls.map((call) => call[1]?.local)).toEqual([
+      { onToolApproval: reject },
+      { onToolApproval: approve },
+      undefined,
+    ]);
+    await expect(acquire({ local }, 'bc-cloud')).rejects.toThrow(/onToolApproval/);
+    expect(mockAgentResume).toHaveBeenCalledTimes(3);
+    await manager.close();
+  });
+
+  it('keeps sandbox and Auto-review with the handler on settings and per-call resume', async () => {
+    mockAgentResume.mockImplementation(async () => fakeAgent());
+    const manager = new CursorAgentManager(noopLogger);
+    const onToolApproval = async () => ({ kind: 'rejected' as const, reason: 'Denied' });
+    const policy = {
+      onToolApproval,
+      autoReview: true,
+      sandboxOptions: { enabled: true, binaryPath: '/opt/sandbox' },
+    };
+    const agentId = 'agent-1';
+    const acquire = (settings: CursorSettings) =>
+      manager.acquire(
+        acquireOptions({ settings, callOptions: settings.agentId ? {} : { agentId } })
+      );
+    const scoped = await acquire({ agentId, local: { cwd: '/create', ...policy } });
+    const repeated = await acquire({ sdkAgentOptions: { local: policy } });
+    expect(repeated.agent).toBe(scoped.agent);
+    const manual = await acquire({ local: { ...policy, autoReview: false } });
+    const unsandboxed = await acquire({ local: { onToolApproval, autoReview: false } });
+    expect(manual.agent).not.toBe(scoped.agent);
+    expect(unsandboxed.agent).not.toBe(manual.agent);
+    expect(mockAgentResume.mock.calls.map((call) => call[1]?.local)).toEqual([
+      policy,
+      { ...policy, autoReview: false },
+      { onToolApproval, autoReview: false },
+    ]);
+    await manager.close();
+  });
+
   it('separates resumed handles by subagentInherit identity', () => {
     const inherit = { reportedWorkspacePath: '/' };
     const withInherit = (subagentInherit: object) => ({
@@ -310,6 +370,18 @@ describe('CursorAgentManager acquisition and ownership', () => {
     );
     expect(resumeCacheKey('agent-shared', withInherit(inherit))).not.toBe(
       resumeCacheKey('agent-shared', {})
+    );
+  });
+
+  it('keeps different resume-time sandbox and Auto-review policies separate', () => {
+    const onToolApproval = async () => ({ kind: 'rejected' as const, reason: 'Denied' });
+    type ResumeLocal = NonNullable<CursorSettings['sdkAgentOptions']>['local'];
+    const key = (local: ResumeLocal) =>
+      resumeCacheKey('agent-shared', { sdkAgentOptions: { local: { onToolApproval, ...local } } });
+    expect(key({ autoReview: true })).not.toBe(key({ autoReview: false }));
+    expect(key({ sandboxOptions: { enabled: true } })).not.toBe(key({}));
+    expect(key({ sandboxOptions: { enabled: true, binaryPath: '/a' } })).not.toBe(
+      key({ sandboxOptions: { enabled: true, binaryPath: '/b' } })
     );
   });
 
@@ -366,7 +438,7 @@ describe('CursorAgentManager acquisition and ownership', () => {
     expect(key({ loadParentRules: false })).not.toBe(key({ loadParentRules: true }));
     expect(key({ loadParentRules: false })).not.toBe(key({}));
 
-    // Creation-time `settings.local` is not sent on resume, so its options must not split handles.
+    // These three settings apply only at creation, so they must not split resumed handles.
     expect(
       resumeCacheKey('agent-shared', {
         local: { onConnectionStateChange, onMcpElicitation, loadParentRules: false },

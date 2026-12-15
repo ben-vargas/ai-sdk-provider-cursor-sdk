@@ -65,6 +65,9 @@ describe('Cursor SDK 1.0.31 options through the AI SDK', () => {
       { systemPrompt: promptA, sdkAgentOptions: { systemPrompt: promptB } },
       {},
       { systemPrompt: promptA, sdkAgentOptions: { systemPrompt: undefined } },
+      { systemPrompt: { append: promptA } },
+      { sdkAgentOptions: { systemPrompt: { append: promptA } } },
+      { systemPrompt: { append: promptB } },
     ];
     try {
       for (const settings of configurations) {
@@ -74,11 +77,13 @@ describe('Cursor SDK 1.0.31 options through the AI SDK', () => {
           providerOptions: { cursor: { agentId: 'agent-local' } },
         });
       }
-      expect(mockAgentResume).toHaveBeenCalledTimes(3);
+      expect(mockAgentResume).toHaveBeenCalledTimes(5);
       expect(mockAgentResume.mock.calls.map((call) => call[1]?.systemPrompt)).toEqual([
         promptA,
         promptB,
         undefined,
+        { append: promptA },
+        { append: promptB },
       ]);
       expect(mockAgentCreate).not.toHaveBeenCalled();
     } finally {
@@ -139,18 +144,26 @@ describe('Cursor SDK 1.0.31 options through the AI SDK', () => {
 });
 
 describe('new SDK option validation', () => {
-  it.each(['', '  ', 42, null])(
-    'rejects invalid systemPrompt %j through both entry points',
-    (value) => {
-      expect(cursorSettingsSchema.safeParse({ systemPrompt: value }).success).toBe(false);
-      expect(
-        cursorSettingsSchema.safeParse({ sdkAgentOptions: { systemPrompt: value } }).success
-      ).toBe(false);
-    }
-  );
+  it.each([
+    '',
+    '  ',
+    42,
+    null,
+    {},
+    { append: '  ' },
+    { append: 42 },
+    { append: promptA, extra: 1 },
+  ])('rejects invalid systemPrompt %j through both entry points', (value) => {
+    expect(cursorSettingsSchema.safeParse({ systemPrompt: value }).success).toBe(false);
+    expect(
+      cursorSettingsSchema.safeParse({ sdkAgentOptions: { systemPrompt: value } }).success
+    ).toBe(false);
+  });
 
   it.each([
     { systemPrompt: promptA, cloud: {} },
+    { systemPrompt: { append: promptA }, cloud: {} },
+    { agentId: 'bc-cloud', sdkAgentOptions: { systemPrompt: { append: promptA } } },
     { systemPrompt: promptA, sdkAgentOptions: { cloud: {} } },
     { cloud: {}, sdkAgentOptions: { systemPrompt: promptA } },
     { sdkAgentOptions: { cloud: {}, systemPrompt: promptA } },

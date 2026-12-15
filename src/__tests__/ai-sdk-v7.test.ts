@@ -98,7 +98,8 @@ describe('AI SDK v7 integration over the mocked Cursor boundary', () => {
   });
 
   it('generateObject follows the documented warn-and-client-validate path', async () => {
-    mockAgentCreate.mockResolvedValue(new FakeSDKAgent(jsonFixture({ name: 'Ada', age: 36 })));
+    const agent = new FakeSDKAgent(jsonFixture({ name: 'Ada', age: 36 }));
+    mockAgentCreate.mockResolvedValue(agent);
     const provider = createCursor({ apiKey: 'test-key', logger: false });
     const result = await generateObject({
       model: provider('auto'),
@@ -106,6 +107,7 @@ describe('AI SDK v7 integration over the mocked Cursor boundary', () => {
       prompt: 'Return a person as JSON',
     });
     expect(result.object).toEqual({ name: 'Ada', age: 36 });
+    expect(agent.sent[0]?.options).not.toHaveProperty('outputSchema');
     expect(result.warnings).toContainEqual(
       expect.objectContaining({ type: 'unsupported', feature: 'responseFormat' })
     );

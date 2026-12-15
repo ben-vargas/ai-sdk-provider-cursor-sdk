@@ -6,7 +6,7 @@ differences from a conventional chat-completions provider are intentional.
 ## Prompts and conversations
 
 - AI SDK system messages reject by default; use the explicit local-only, access-gated
-  `systemPrompt` setting to replace the Cursor harness prompt. `prefix` embeds
+  `systemPrompt` setting to replace or extend the Cursor harness prompt. `prefix` embeds
   them in user text and `ignore` drops them; neither preserves system authority.
 - Cursor agents own durable conversation state. Arbitrary AI SDK role history rejects by default.
   `ignore` sends only the newest user turn, while `flatten` serializes roles/tool data into lossy
@@ -30,7 +30,8 @@ Use one model instance or resume an `agentId` instead of replaying a transcript.
 - Input "deltas" are full JSON snapshots, not verified incremental JSON fragments.
 - Preliminary tool results are experimental and off by default.
 - The AI SDK tool-approval request/response protocol is not implemented. Cursor's raw on-delta
-  surface does not expose a stable mapping for it.
+  surface does not expose a stable mapping for it. The separate `local.onToolApproval` callback
+  receives only operations Cursor asks about and never covers custom tools.
 
 ## Generation and output
 
@@ -40,8 +41,8 @@ Use one model instance or resume an `agentId` instead of replaying a transcript.
   `settings.limits` or `providerOptions.cursor.limits`.
 - AI SDK reasoning effort is ignored. Select an account-available model parameter or variant with
   `modelParams` instead.
-- JSON/object generation is prompt-and-validate only. Cursor does not constrain output to the
-  requested schema, so parsing and validation can fail.
+- JSON/object generation is prompt-and-validate only. The provider does not set Cursor's
+  `outputSchema`, so parsing and validation can fail.
 - Cursor reports run status, not a model stop reason. The provider never claims length,
   content-filter, or tool-call termination.
 - There are no source/citation or file output parts. Cursor edits its workspace; cloud artifacts are

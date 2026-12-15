@@ -2,6 +2,7 @@ import type {
   AgentOptions,
   CloudAgentOptions,
   CloudSendOptions,
+  CursorCredentialProvider,
   InteractionUpdate,
   LocalAgentOptions,
   LocalSendOptions,
@@ -11,6 +12,7 @@ import type {
   RunLimits,
   SendOptions,
 } from '@cursor/sdk';
+import type { CursorSettings } from './settings.js';
 
 type AgentMappedKey =
   | 'model'
@@ -29,16 +31,24 @@ type AgentProviderManagedKey = 'agentId' | 'idempotencyKey';
 type AgentKnownExcludedKey = never;
 type AgentAccountedKey = AgentMappedKey | AgentProviderManagedKey | AgentKnownExcludedKey;
 
+// 1.6.0 widened these values without adding keys. The provider accepts both prompt
+// forms but resolves a string key itself, never a rotating credential provider.
+type AccountedSystemPrompt = NonNullable<CursorSettings['systemPrompt']>;
+type AppendPromptKeys = keyof Exclude<AgentOptions['systemPrompt'], string | undefined>;
+type AccountedApiKey = NonNullable<CursorSettings['apiKey']> | CursorCredentialProvider;
+
 type SendMappedKey = 'model' | 'mode' | 'onDelta' | 'idempotencyKey' | 'limits' | 'local';
 type SendProviderManagedKey = never;
-type SendKnownExcludedKey = 'onStep' | 'mcpServers' | 'cloud';
+// outputSchema checks only the final local reply, requires an object root and
+// supports specific models. AI SDK JSON requests still warn and validate client-side.
+type SendKnownExcludedKey = 'onStep' | 'mcpServers' | 'cloud' | 'outputSchema';
 type SendAccountedKey = SendMappedKey | SendProviderManagedKey | SendKnownExcludedKey;
 type RunLimitsMappedKey = 'maxSteps' | 'maxOutputTokens';
 
 type LocalSendMappedKey = 'force';
 // Per-send `resourceProviderOptions`, `reportedWorkspacePath`, `fs`, `onMcpAuthRequest`,
-// `onMcpElicitation`, and `onConnectionStateChange` replace the agent-level values for one send.
-// The provider only maps `force` per call.
+// `onMcpElicitation`, `onToolApproval`, and `onConnectionStateChange` replace the agent-level
+// values for one send. Only `force` is mapped per call. JSON options cannot carry callbacks.
 type LocalSendKnownExcludedKey =
   | 'customTools'
   | 'subagentInherit'
@@ -47,6 +57,7 @@ type LocalSendKnownExcludedKey =
   | 'fs'
   | 'onMcpAuthRequest'
   | 'onMcpElicitation'
+  | 'onToolApproval'
   | 'onConnectionStateChange';
 type CloudSendKnownExcludedKey = 'envVars';
 
@@ -61,6 +72,7 @@ type LocalAgentMappedKey =
   | 'customTools'
   | 'enableAgentRetries'
   | 'onConnectionStateChange'
+  | 'onToolApproval'
   | 'onMcpElicitation';
 // `subagentInherit`, `resourceProviderOptions`, and `fs` carry live executor or file-system objects
 // (or factories). `reportedWorkspacePath` only makes sense alongside them, and `hostMcpBridgeUrls`
@@ -206,6 +218,15 @@ type UnaccountedNestedTaskType = Exclude<NestedTaskUpdate['type'], NestedTaskMap
 type StaleNestedTaskType = Exclude<NestedTaskMappedType, NestedTaskUpdate['type']>;
 
 // Force assignability in both directions. A newly added or removed SDK key names itself here.
+type SameOptions<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+const promptCovered: SameOptions<
+  NonNullable<AgentOptions['systemPrompt']>,
+  AccountedSystemPrompt
+> = true;
+const noUnaccountedAppendKeys: Record<Exclude<AppendPromptKeys, 'append'>, never> = {};
+const noStaleAppendKeys: Record<Exclude<'append', AppendPromptKeys>, never> = {};
+const apiKeyCovered: SameOptions<NonNullable<AgentOptions['apiKey']>, AccountedApiKey> = true;
 const noUnaccountedAgentKeys: Record<UnaccountedAgentKey, never> = {};
 const noStaleAgentKeys: Record<StaleAgentKey, never> = {};
 const noUnaccountedSendKeys: Record<UnaccountedSendKey, never> = {};
@@ -252,10 +273,13 @@ const noStaleNestedTaskTypes: Record<StaleNestedTaskType, never> = {};
 
 describe('Cursor SDK options and events drift guard', () => {
   it('accounts for every SDK key and interaction event type in both directions', () => {
+    expect(promptCovered && apiKeyCovered).toBe(true);
     expect(
       [
         noUnaccountedAgentKeys,
         noStaleAgentKeys,
+        noUnaccountedAppendKeys,
+        noStaleAppendKeys,
         noUnaccountedSendKeys,
         noStaleSendKeys,
         noUnaccountedRunLimitsKeys,

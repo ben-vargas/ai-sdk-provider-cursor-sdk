@@ -20,7 +20,7 @@ import { mapCursorError, type CursorErrorContext } from './errors.js';
 import { getLogger, type Logger } from './logger.js';
 import { CursorV4StreamEmitter } from './map-v4-events.js';
 import { reduceCursorStream } from './reduce-stream.js';
-import { isCloudLimitTarget, type CursorProviderOptions, type CursorSettings } from './settings.js';
+import { isCloudAgentTarget, type CursorProviderOptions, type CursorSettings } from './settings.js';
 import type { CursorModelId } from './types.js';
 import {
   parseCursorProviderOptions,
@@ -173,7 +173,7 @@ export class CursorLanguageModel implements LanguageModelV4 {
   async doStream(options: LanguageModelV4CallOptions): Promise<LanguageModelV4StreamResult> {
     const callOptions = this.callOptions(options);
     const effectiveLimits = callOptions.limits ?? this.settings.limits;
-    if (effectiveLimits !== undefined && isCloudLimitTarget(this.settings, callOptions.agentId)) {
+    if (effectiveLimits !== undefined && isCloudAgentTarget(this.settings, callOptions.agentId)) {
       throw new Error('limits is supported only by local Cursor agents');
     }
     const warnings = generateAllWarnings(options, this.settings);

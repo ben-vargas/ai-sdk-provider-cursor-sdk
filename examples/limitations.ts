@@ -81,7 +81,7 @@ async function main(): Promise<void> {
     assert.equal(applicationToolExecuted, false);
     printWarnings('AI SDK application tools are not bridged', applicationTools.warnings);
 
-    // Cursor cannot constrain output to a schema, so the model may still reply with prose. The AI
+    // The provider does not set Cursor's outputSchema, so the model may reply with prose. The AI
     // SDK then rejects with NoObjectGeneratedError, which applications must handle.
     try {
       const structured = await generateText({
