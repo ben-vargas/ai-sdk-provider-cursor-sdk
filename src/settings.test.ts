@@ -214,9 +214,13 @@ describe('cursorSettingsSchema', () => {
       { local, sdkAgentOptions: { local: { cwd: '/repo' } } },
       { local, sdkAgentOptions: { local: undefined } },
       { local, agentId: 'bc-cloud' },
+      { agentId: 'bc-cloud', sdkAgentOptions: { local } },
+      { agent: fakeAgent, local },
       { local, sdkAgentOptions: { cloud: {} } },
       { agent: fakeAgent, sdkAgentOptions: { local } },
       { cloud: {}, sdkAgentOptions: { local } },
+      { local: { ...local, sandboxOptions: { enabled: true } }, sdkAgentOptions: { local } },
+      { local: { ...local, autoReview: true }, sdkAgentOptions: { local } },
     ]) {
       expect(cursorSettingsSchema.safeParse(invalid).success).toBe(false);
     }
@@ -225,9 +229,12 @@ describe('cursorSettingsSchema', () => {
   it('rejects send-only outputSchema and non-string credentials', () => {
     const outputSchema = { type: 'object' };
     expect(cursorSettingsSchema.safeParse({ outputSchema }).success).toBe(false);
-    expect(cursorSettingsSchema.safeParse({ sdkAgentOptions: { outputSchema } }).success).toBe(
-      false
+    expect(() => cursorSettingsSchema.parse({ sdkAgentOptions: { outputSchema } })).toThrow(
+      /send option/
     );
+    expect(() =>
+      cursorSettingsSchema.parse({ sdkAgentOptions: { onToolApproval: vi.fn() } })
+    ).toThrow(/under local/);
     expect(
       cursorSettingsSchema.safeParse({ apiKey: async () => ({ token: 'test' }) }).success
     ).toBe(false);
@@ -436,6 +443,15 @@ describe('mergeCursorSettings', () => {
     expect(
       mergeCursorSettings({ local }, { local: { ...local, cwd: '/other' } }).local?.onToolApproval
     ).toBe(local.onToolApproval);
+    expect(() =>
+      mergeCursorSettings({ local: { ...local, sandboxOptions: { enabled: true } } }, { local })
+    ).toThrow(/sandboxOptions/);
+    expect(() =>
+      mergeCursorSettings(
+        { sdkAgentOptions: { local: { ...local, autoReview: true } } },
+        { sdkAgentOptions: { local } }
+      )
+    ).toThrow(/autoReview/);
   });
 
   it('uses model settings over defaults and shallow-replaces nested objects', () => {

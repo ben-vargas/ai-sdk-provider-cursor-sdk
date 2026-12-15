@@ -37,7 +37,7 @@ Use one model instance or resume an `agentId` instead of replaying a transcript.
 
 - Temperature, top-p, top-k, presence/frequency penalties, seed, stop sequences, and single-call
   `maxOutputTokens` have no direct Cursor SDK equivalent and are ignored with typed warnings. For
-  local multi-step run caps (`maxSteps` / `maxOutputTokens`), use explicit
+  local, account-gated multi-step run caps (`maxSteps` / `maxOutputTokens`), use explicit
   `settings.limits` or `providerOptions.cursor.limits`.
 - AI SDK reasoning effort is ignored. Select an account-available model parameter or variant with
   `modelParams` instead.

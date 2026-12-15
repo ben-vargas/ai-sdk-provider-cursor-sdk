@@ -13,9 +13,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Extend the local Cursor system prompt with `systemPrompt: { append: text }`. A string still
   replaces the prompt. Both forms work on creation and resume.
-- Pass `local.onToolApproval` to local agents on creation and resume. Resumed handles are
-  separated by approval handler identity, sandbox settings and Auto-review policy. The provider
-  rejects overrides that would silently drop an approval handler.
+- Pass `local.onToolApproval` together with its sandbox and Auto-review settings to local agents
+  on creation and resume. The provider separates resumed handles by these settings and handler
+  identity. It rejects overrides that would silently drop an approval handler.
 
 ### Changed
 
@@ -24,6 +24,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Keep per-send approval callbacks and `outputSchema` outside the provider's call options.
   AI SDK JSON requests still warn and use client-side validation. Updated the warning to explain
   the provider's behavior now that Cursor supports constrained replies on selected local models.
+
+### Validation
+
+- Tested against `1.6.0` with recorded events and mocked agents on Node 22 and 24. The live
+  Cursor integration suite was skipped. Approval decisions and appended prompts have yet to be
+  verified against the live service.
 
 ## [1.0.7] - 2026-12-08
 

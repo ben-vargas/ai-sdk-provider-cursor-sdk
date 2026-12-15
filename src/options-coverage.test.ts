@@ -34,6 +34,7 @@ type AgentAccountedKey = AgentMappedKey | AgentProviderManagedKey | AgentKnownEx
 // 1.6.0 widened these values without adding keys. The provider accepts both prompt
 // forms but resolves a string key itself, never a rotating credential provider.
 type AccountedSystemPrompt = NonNullable<CursorSettings['systemPrompt']>;
+type AppendPromptKeys = keyof Exclude<AgentOptions['systemPrompt'], string | undefined>;
 type AccountedApiKey = NonNullable<CursorSettings['apiKey']> | CursorCredentialProvider;
 
 type SendMappedKey = 'model' | 'mode' | 'onDelta' | 'idempotencyKey' | 'limits' | 'local';
@@ -217,11 +218,14 @@ type UnaccountedNestedTaskType = Exclude<NestedTaskUpdate['type'], NestedTaskMap
 type StaleNestedTaskType = Exclude<NestedTaskMappedType, NestedTaskUpdate['type']>;
 
 // Force assignability in both directions. A newly added or removed SDK key names itself here.
-type SameOptions<A, B> = [A, B] extends [B, A] ? true : false;
+type SameOptions<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 const promptCovered: SameOptions<
   NonNullable<AgentOptions['systemPrompt']>,
   AccountedSystemPrompt
 > = true;
+const noUnaccountedAppendKeys: Record<Exclude<AppendPromptKeys, 'append'>, never> = {};
+const noStaleAppendKeys: Record<Exclude<'append', AppendPromptKeys>, never> = {};
 const apiKeyCovered: SameOptions<NonNullable<AgentOptions['apiKey']>, AccountedApiKey> = true;
 const noUnaccountedAgentKeys: Record<UnaccountedAgentKey, never> = {};
 const noStaleAgentKeys: Record<StaleAgentKey, never> = {};
@@ -274,6 +278,8 @@ describe('Cursor SDK options and events drift guard', () => {
       [
         noUnaccountedAgentKeys,
         noStaleAgentKeys,
+        noUnaccountedAppendKeys,
+        noStaleAppendKeys,
         noUnaccountedSendKeys,
         noStaleSendKeys,
         noUnaccountedRunLimitsKeys,

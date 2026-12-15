@@ -305,7 +305,7 @@ function applySystemPolicy(
     warnings.push(
       unsupported(
         'prompt.system',
-        'AI SDK system messages were ignored; configure systemPrompt explicitly to replace the local Cursor harness prompt.'
+        'AI SDK system messages were ignored. Configure systemPrompt explicitly to replace or extend the local Cursor harness prompt.'
       )
     );
     return;

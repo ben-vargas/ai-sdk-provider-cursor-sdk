@@ -112,7 +112,7 @@ const model = cursor('auto', {
 });
 ```
 
-This replaces Cursor's coding-assistant identity, tool-use protocol, and communication guidance.
+A string replaces Cursor's coding-assistant identity, tool-use protocol, and communication guidance.
 Callers must supply the guidance their agent needs. Tool schemas, ambient rules/skills/user context,
 and subagent prompts remain controlled by Cursor. Server access is gated: accounts without access
 receive an `InvalidArgument` on the first send. Cloud agents do not support this option.
@@ -190,8 +190,12 @@ AI SDK tool approval messages.
 
 The provider forwards the handler on local creation and resume. For an injected agent, configure
 it directly on that agent. A cloud target or a shallow override that would drop the handler fails
-validation. If you replace `local` through `sdkAgentOptions.local`, include the handler there too.
-The latter handler takes precedence. Per-call options cannot replace it.
+validation. When replacing `local`, include the handler and explicitly set any previously
+enabled `sandboxOptions` or `autoReview` controls in the replacement.
+Within a layer, `sdkAgentOptions.local` takes precedence over `local`. If provider defaults set
+`sdkAgentOptions.local.onToolApproval`, override it at that same path on the model. The provider
+rejects a model-level `local.onToolApproval` that an inherited handler would mask. Per-call
+options cannot replace it.
 
 Define any of these callbacks once and reuse it across models that resume the same agent. A new
 function for each model instance resumes another handle, and the provider keeps every resumed handle
@@ -210,8 +214,10 @@ different path fails, and one that passes none reuses it.
 When both `local` and `cloud` are absent, the provider explicitly creates with `local: {}` rather
 than relying on undocumented omit-both behavior.
 
-On explicit `agentId` resume, only `onToolApproval` carries over from `settings.local`. Supply
-other local options, including a custom store, sandbox or Auto-review, in `sdkAgentOptions.local`.
+On explicit `agentId` resume, the provider passes `settings.local.onToolApproval` together with
+its `sandboxOptions` and `autoReview` values. Without a handler, `settings.local` remains
+creation-only. To supply other resume options such as a custom store, use `sdkAgentOptions.local`
+and repeat the entire approval policy there.
 
 #### `cloud?: CloudAgentOptions`
 
@@ -382,8 +388,8 @@ to `4294967295` (uint32) and `maxOutputTokens` a positive safe integer.
 Cursor enforces these caps on local agents only (resolved using the same acquisition precedence as
 `CursorAgentManager`: cloud creation settings, `bc-` cloud agent IDs, injected `bc-` agents, and
 `sdkAgentOptions.cloud` reject `limits`, while an explicit local `agentId` or injected local agent
-still accepts `limits` even when provider defaults set `cloud`).
-Caps are checked after each model call of the main agent loop (excluding `Task` subagents),
+still accepts `limits` even when provider defaults set `cloud`) and requires server-side account
+access. Caps are checked after each model call of the main agent loop (excluding `Task` subagents),
 so a single call can exceed `maxOutputTokens` and finish normally if no further model call is
 needed. If the connection drops right after a model call and the run reconnects, that call can go
 uncounted, so each reconnect can allow one model call past a cap.
@@ -425,6 +431,10 @@ keys:
 - `agentId`
 - creation-time `idempotencyKey`
 
+The provider also rejects `sdkAgentOptions.outputSchema`, an unsupported send option, and
+`sdkAgentOptions.onToolApproval`, which belongs under `local`. The `local` override replaces the
+whole local configuration, including the approval policy.
+
 The exposed `settings.idempotencyKey` is a send-level key; it is deliberately separate from Cursor's
 cloud-only creation-time key.
 
@@ -465,7 +475,7 @@ Call-level keys are strict and override model/provider defaults where they overl
 | `agentId`        | `string`                          | Resume target for this call. Non-empty after trimming.                                                                                                                                                |
 | `mode`           | `'agent' \| 'plan'`               | Per-send mode.                                                                                                                                                                                        |
 | `modelParams`    | `{ id: string; value: string }[]` | Per-send model parameters.                                                                                                                                                                            |
-| `limits`         | `CursorRunLimits`                 | Per-send local run caps (`maxSteps` / `maxOutputTokens`, `@cursor/sdk` 1.5.4+); replaces `settings.limits` as a whole. Rejected on cloud targets.                                                     |
+| `limits`         | `CursorRunLimits`                 | Per-send local run caps (`maxSteps` / `maxOutputTokens`, `@cursor/sdk` 1.5.4+); replaces `settings.limits` as a whole. Account-gated; rejected on cloud targets.                                      |
 | `idempotencyKey` | `string`                          | Per-send idempotency key.                                                                                                                                                                             |
 | `localForce`     | `boolean`                         | Sends `local: { force: true }` to preempt a live local run or recover a run whose host exited after claiming but before starting it (ordinary exited-host orphans close automatically since `1.5.2`). |
 
@@ -497,6 +507,9 @@ Message- and content-part-level provider options are not interpreted.
 - Inline `McpServerConfig` records inside `agents.*.mcpServers` (string references only)
 - Blank `agentId`
 - Managed keys inside `sdkAgentOptions`
+- `sdkAgentOptions.outputSchema` or `sdkAgentOptions.onToolApproval`
+- An approval handler on an injected or cloud agent, a masked or discarded handler, or an
+  override that drops an enabled sandbox or Auto-review setting while using a handler
 - Unknown keys or invalid nested shapes
 
 See [sessions.md](sessions.md) for lifecycle behavior and [troubleshooting.md](troubleshooting.md)

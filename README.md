@@ -251,7 +251,7 @@ top-level key; nested objects are shallow-replaced, not deep-merged.
 | `systemPrompt`                       | `string \| { append: string }`          | unset            | Replace or extend the local Cursor prompt. Requires server access.            |
 | `systemMessageMode`                  | `'reject' \| 'ignore' \| 'prefix'`      | `'reject'`       | System-message policy                                                         |
 | `modelParams`                        | `{ id: string; value: string }[]`       | —                | Cursor model parameters                                                       |
-| `limits`                             | `CursorRunLimits`                       | —                | Default local-only run caps (`maxSteps` / `maxOutputTokens`)                  |
+| `limits`                             | `CursorRunLimits`                       | —                | Default local-only, account-gated run caps (`maxSteps` / `maxOutputTokens`)   |
 | `experimentalPreliminaryToolResults` | `boolean`                               | `false`          | Opt in to early, snapshot-based tool visibility                               |
 | `sdkAgentOptions`                    | `Partial<AgentOptions>`                 | —                | Creation/resume escape hatch; managed keys are rejected                       |
 | `idempotencyKey`                     | `string`                                | —                | Default send-level idempotency key                                            |
@@ -262,8 +262,9 @@ top-level key; nested objects are shallow-replaced, not deep-merged.
 | `onRunResult`                        | callback                                | —                | Receive the terminal `RunResult`                                              |
 
 Set `local.onToolApproval` to decide operations Cursor asks about on local creation and resume.
-It never covers custom tools. Use `sdkAgentOptions.local` for other resume-time local settings
-and include the handler there if you replace `local`.
+It never covers custom tools. On resume the provider carries the handler together with its
+`sandboxOptions` and `autoReview` settings. If you replace `local` with `sdkAgentOptions.local`
+to specify a store or working directory, include the whole approval policy there too.
 
 The `sdkAgentOptions` keys `model`, `apiKey`, `agentId`, and creation-time `idempotencyKey` are
 provider-managed and rejected. See the full [configuration reference](docs/configuration.md).
@@ -286,14 +287,14 @@ const result = await generateText({
 });
 ```
 
-| Option           | Behavior                                                                                          |
-| ---------------- | ------------------------------------------------------------------------------------------------- |
-| `agentId`        | Resume target for this call; overrides model settings                                             |
-| `mode`           | Per-call `'agent'`/`'plan'` override                                                              |
-| `modelParams`    | Per-call model parameter override                                                                 |
-| `limits`         | Per-call local-only run caps (`maxSteps` / `maxOutputTokens`); replaces `settings.limits`         |
-| `idempotencyKey` | Per-call `SendOptions.idempotencyKey`                                                             |
-| `localForce`     | Preempt a live local run or recover a run whose host exited after claiming but before starting it |
+| Option           | Behavior                                                                                                 |
+| ---------------- | -------------------------------------------------------------------------------------------------------- |
+| `agentId`        | Resume target for this call; overrides model settings                                                    |
+| `mode`           | Per-call `'agent'`/`'plan'` override                                                                     |
+| `modelParams`    | Per-call model parameter override                                                                        |
+| `limits`         | Per-call local-only, account-gated run caps (`maxSteps` / `maxOutputTokens`); replaces `settings.limits` |
+| `idempotencyKey` | Per-call `SendOptions.idempotencyKey`                                                                    |
+| `localForce`     | Preempt a live local run or recover a run whose host exited after claiming but before starting it        |
 
 Unknown keys are rejected before an SDK call starts.
 

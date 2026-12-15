@@ -89,6 +89,22 @@ function objectIdentity(value: object | undefined): number | null {
   return identity;
 }
 
+// Cursor does not persist the approval policy. Forward the handler together with
+// the controls that determine which operations reach it, without replaying cwd,
+// custom tools or other creation settings. An explicit SDK local object wins.
+function resumeLocalOptions(settings: CursorSettings): LocalAgentOptions | undefined {
+  if (settings.sdkAgentOptions && 'local' in settings.sdkAgentOptions) {
+    return settings.sdkAgentOptions.local;
+  }
+  if (!settings.local?.onToolApproval) return undefined;
+  const { onToolApproval, autoReview, sandboxOptions } = settings.local;
+  return {
+    onToolApproval,
+    ...(autoReview !== undefined ? { autoReview } : {}),
+    ...(sandboxOptions !== undefined ? { sandboxOptions } : {}),
+  };
+}
+
 /**
  * Resume handles must not be shared across different prompts or tool restrictions.
  * Include effective escape-hatch overrides so the key matches the SDK options.
@@ -108,7 +124,7 @@ function objectIdentity(value: object | undefined): number | null {
  */
 export function resumeCacheKey(agentId: string, settings: CursorSettings): string {
   const effective = { ...settings, ...settings.sdkAgentOptions };
-  const local = settings.sdkAgentOptions?.local;
+  const local = resumeLocalOptions(settings);
   return JSON.stringify({
     agentId,
     systemPrompt: effective.systemPrompt ?? null,
@@ -124,7 +140,7 @@ export function resumeCacheKey(agentId: string, settings: CursorSettings): strin
     hostMcpBridgeUrls: local?.hostMcpBridgeUrls ? [...local.hostMcpBridgeUrls].sort() : null,
     onMcpAuthRequest: objectIdentity(local?.onMcpAuthRequest),
     onMcpElicitation: objectIdentity(local?.onMcpElicitation),
-    onToolApproval: objectIdentity(effective.local?.onToolApproval),
+    onToolApproval: objectIdentity(local?.onToolApproval),
     autoReview: local?.autoReview ?? null,
     sandboxOptions: canonicalizeJson(local?.sandboxOptions),
     onConnectionStateChange: objectIdentity(local?.onConnectionStateChange),
@@ -263,12 +279,10 @@ export class CursorAgentManager {
 
   private resumeOptions(agentId: string, options: AcquireAgentOptions): Partial<AgentOptions> {
     const { settings } = options;
+    const local = resumeLocalOptions(settings);
     return {
       apiKey: options.apiKey,
-      // Preserve approval policy on explicit resume without replaying creation-only local options.
-      ...(settings.local?.onToolApproval
-        ? { local: { onToolApproval: settings.local.onToolApproval } }
-        : {}),
+      ...(local ? { local } : {}),
       ...(settings.teamId !== undefined ? { teamId: settings.teamId } : {}),
       ...(settings.mcpServers ? { mcpServers: settings.mcpServers } : {}),
       ...(settings.agents ? { agents: settings.agents } : {}),

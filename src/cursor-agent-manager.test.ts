@@ -328,6 +328,35 @@ describe('CursorAgentManager acquisition and ownership', () => {
     await manager.close();
   });
 
+  it('keeps sandbox and Auto-review with the handler on settings and per-call resume', async () => {
+    mockAgentResume.mockImplementation(async () => fakeAgent());
+    const manager = new CursorAgentManager(noopLogger);
+    const onToolApproval = async () => ({ kind: 'rejected' as const, reason: 'Denied' });
+    const policy = {
+      onToolApproval,
+      autoReview: true,
+      sandboxOptions: { enabled: true, binaryPath: '/opt/sandbox' },
+    };
+    const agentId = 'agent-1';
+    const acquire = (settings: CursorSettings) =>
+      manager.acquire(
+        acquireOptions({ settings, callOptions: settings.agentId ? {} : { agentId } })
+      );
+    const scoped = await acquire({ agentId, local: { cwd: '/create', ...policy } });
+    const repeated = await acquire({ sdkAgentOptions: { local: policy } });
+    expect(repeated.agent).toBe(scoped.agent);
+    const manual = await acquire({ local: { ...policy, autoReview: false } });
+    const unsandboxed = await acquire({ local: { onToolApproval, autoReview: false } });
+    expect(manual.agent).not.toBe(scoped.agent);
+    expect(unsandboxed.agent).not.toBe(manual.agent);
+    expect(mockAgentResume.mock.calls.map((call) => call[1]?.local)).toEqual([
+      policy,
+      { ...policy, autoReview: false },
+      { onToolApproval, autoReview: false },
+    ]);
+    await manager.close();
+  });
+
   it('separates resumed handles by subagentInherit identity', () => {
     const inherit = { reportedWorkspacePath: '/' };
     const withInherit = (subagentInherit: object) => ({

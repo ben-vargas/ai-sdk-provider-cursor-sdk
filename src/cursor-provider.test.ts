@@ -6,7 +6,11 @@ import {
 import { CursorLanguageModel } from './cursor-language-model.js';
 import { createCursor, cursor } from './cursor-provider.js';
 import { FakeSDKAgent, loadDeltaFixture } from './__tests__/fixtures/fake-cursor-sdk.js';
-import { mockAgentCreate, resetCursorSdkMock } from './__tests__/fixtures/mock-cursor-sdk.js';
+import {
+  mockAgentCreate,
+  mockAgentResume,
+  resetCursorSdkMock,
+} from './__tests__/fixtures/mock-cursor-sdk.js';
 
 const prompt: LanguageModelV4CallOptions = {
   prompt: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }],
@@ -74,6 +78,36 @@ describe('createCursor', () => {
   it('does not expose the removed V3 textEmbeddingModel alias', () => {
     const provider = createCursor({ logger: false });
     expect('textEmbeddingModel' in provider).toBe(false);
+  });
+
+  it('rejects an inherited escape hatch that would mask a model approval handler', () => {
+    const approve = async () => ({ kind: 'approved' as const });
+    const reject = async () => ({ kind: 'rejected' as const, reason: 'Denied' });
+    const provider = createCursor({
+      defaultSettings: { sdkAgentOptions: { local: { onToolApproval: approve } } },
+    });
+    expect(() => provider('auto', { local: { onToolApproval: reject } })).toThrow(/onToolApproval/);
+    expect(() => provider('auto', { local: { onToolApproval: approve } })).not.toThrow();
+    expect(() =>
+      provider('auto', { sdkAgentOptions: { local: { onToolApproval: reject } } })
+    ).not.toThrow();
+    expect(mockAgentCreate).not.toHaveBeenCalled();
+  });
+
+  it('uses the local resume target for approvals even with cloud creation defaults', async () => {
+    mockAgentResume.mockResolvedValue(new FakeSDKAgent(loadDeltaFixture('text-only')));
+    const provider = createCursor({ apiKey: 'key', defaultSettings: { cloud: {} } });
+    const local = { onToolApproval: async () => ({ kind: 'rejected' as const, reason: 'Denied' }) };
+    try {
+      const model = provider('auto', { agentId: 'agent-local', sdkAgentOptions: { local } });
+      await model.doGenerate(prompt);
+      expect(mockAgentResume).toHaveBeenCalledWith('agent-local', { apiKey: 'key', local });
+      expect(() =>
+        provider('auto', { agentId: 'agent-local', sdkAgentOptions: { local, cloud: {} } })
+      ).toThrow(/onToolApproval/);
+    } finally {
+      await provider.close();
+    }
   });
 
   it('resolves API keys in model, provider, then environment precedence', async () => {

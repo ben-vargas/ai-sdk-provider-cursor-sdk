@@ -77,7 +77,7 @@ export interface CursorSettings {
   promptHistoryMode?: CursorPromptHistoryMode;
   systemMessageMode?: CursorSystemMessageMode;
   modelParams?: ModelParameterValue[];
-  /** Local-only run caps (`maxSteps` / `maxOutputTokens`). Replaced as a whole per call by `providerOptions.cursor.limits`. */
+  /** Local-only, account-gated run caps (`maxSteps` / `maxOutputTokens`). Replaced as a whole per call by `providerOptions.cursor.limits`. */
   limits?: CursorRunLimits;
   experimentalPreliminaryToolResults?: boolean;
   sdkAgentOptions?: Partial<Omit<AgentOptions, 'model' | 'apiKey' | 'agentId' | 'idempotencyKey'>>;
@@ -99,12 +99,12 @@ export type CursorProviderOptions = {
 };
 
 /**
- * Whether `limits` would target a cloud agent under `CursorAgentManager.acquire`
+ * Whether the call targets a cloud agent under `CursorAgentManager.acquire`
  * precedence: explicit resume ignores `settings.cloud` and `settings.agent`
  * (forwarding only `sdkAgentOptions`), injected agents ignore `settings.cloud`,
  * and newly created agents follow the merged `settings`/`sdkAgentOptions` runtime.
  */
-export function isCloudLimitTarget(
+export function isCloudAgentTarget(
   settings: Pick<CursorSettings, 'agentId' | 'agent' | 'cloud' | 'sdkAgentOptions'>,
   callAgentId?: string
 ): boolean {
@@ -216,6 +216,21 @@ const toolApprovalSchema = z.custom<NonNullable<LocalAgentOptions['onToolApprova
   'onToolApproval must be a function'
 );
 
+const sandboxOptionsSchema = z
+  .object({ enabled: z.boolean(), binaryPath: z.string().optional() })
+  .strict();
+
+// Both settings layers shallow-replace local objects. With a handler active,
+// require an explicit choice before dropping either enabled control.
+function droppedApprovalControl(before?: CursorLocalSettings, after?: CursorLocalSettings) {
+  if (!after?.onToolApproval) return undefined;
+  if (before?.sandboxOptions?.enabled && after.sandboxOptions === undefined) {
+    return 'sandboxOptions';
+  }
+  if (before?.autoReview && after.autoReview === undefined) return 'autoReview';
+  return undefined;
+}
+
 const localOptionsSchema = z
   .object({
     cwd: z.union([z.string(), z.array(z.string())]).optional(),
@@ -226,10 +241,7 @@ const localOptionsSchema = z
       .array(z.enum(['project', 'user', 'team', 'mdm', 'plugins', 'all']))
       .optional(),
     loadParentRules: z.boolean().optional(),
-    sandboxOptions: z
-      .object({ enabled: z.boolean(), binaryPath: z.string().optional() })
-      .strict()
-      .optional(),
+    sandboxOptions: sandboxOptionsSchema.optional(),
     customTools: customToolsSchema.optional(),
     enableAgentRetries: z.boolean().optional(),
     onToolApproval: toolApprovalSchema.optional(),
@@ -347,10 +359,18 @@ export const cursorSettingsSchema: z.ZodType<CursorSettings> = z
     sdkAgentOptions: z
       .looseObject({
         systemPrompt: systemPromptSchema.optional(),
-        local: z.looseObject({ onToolApproval: toolApprovalSchema.optional() }).optional(),
+        local: z
+          .looseObject({
+            onToolApproval: toolApprovalSchema.optional(),
+            autoReview: z.boolean().optional(),
+            sandboxOptions: sandboxOptionsSchema.optional(),
+          })
+          .optional(),
         // Send-only. An agent option here would silently leave the reply unconstrained.
-        outputSchema: z.never().optional(),
-        onToolApproval: z.never().optional(), // Must be under local.
+        outputSchema: z
+          .never('outputSchema is a send option unsupported by this provider')
+          .optional(),
+        onToolApproval: z.never('Configure onToolApproval under local').optional(),
       })
       .optional(),
     idempotencyKey: z.string().optional(),
@@ -408,10 +428,15 @@ export const cursorSettingsSchema: z.ZodType<CursorSettings> = z
         message: 'sdkAgentOptions.local would discard local.onToolApproval',
       });
     }
-    if (
-      effective.local?.onToolApproval &&
-      (settings.agent || effective.cloud || settings.agentId?.startsWith('bc-'))
-    ) {
+    const dropped = droppedApprovalControl(settings.local, effective.local);
+    if (dropped) {
+      context.addIssue({
+        code: 'custom',
+        path: ['sdkAgentOptions', 'local', dropped],
+        message: `Repeat ${dropped} explicitly when overriding local approval settings`,
+      });
+    }
+    if (effective.local?.onToolApproval && (settings.agent || isCloudAgentTarget(settings))) {
       context.addIssue({
         code: 'custom',
         path: sdkAgentOptions?.local
@@ -426,7 +451,7 @@ export const cursorSettingsSchema: z.ZodType<CursorSettings> = z
         sdkAgentOptions && 'systemPrompt' in sdkAgentOptions
           ? ['sdkAgentOptions', 'systemPrompt']
           : ['systemPrompt'];
-      if (effective.cloud || settings.agentId?.startsWith('bc-')) {
+      if (isCloudAgentTarget(settings)) {
         context.addIssue({
           code: 'custom',
           path,
@@ -441,7 +466,7 @@ export const cursorSettingsSchema: z.ZodType<CursorSettings> = z
         });
       }
     }
-    if (settings.limits !== undefined && isCloudLimitTarget(settings)) {
+    if (settings.limits !== undefined && isCloudAgentTarget(settings)) {
       context.addIssue({
         code: 'custom',
         path: ['limits'],
@@ -470,18 +495,29 @@ export const cursorProviderOptionsSchema: z.ZodType<CursorProviderOptions> = z
   })
   .strict();
 
+function effectiveLocal(settings: CursorSettings) {
+  return settings.sdkAgentOptions && 'local' in settings.sdkAgentOptions
+    ? settings.sdkAgentOptions.local
+    : settings.local;
+}
+
 export function mergeCursorSettings(
   defaults: CursorSettings = {},
   overrides: CursorSettings = {}
 ): CursorSettings {
   const merged = { ...defaults, ...overrides };
-  // Shallow replacement must not silently remove an approval policy.
-  if (
-    (defaults.local?.onToolApproval || defaults.sdkAgentOptions?.local?.onToolApproval) &&
-    !merged.local?.onToolApproval &&
-    !merged.sdkAgentOptions?.local?.onToolApproval
-  ) {
-    throw new Error('Model settings would discard the default onToolApproval handler');
+  // A shallow merge can drop a default handler or let a default SDK override
+  // shadow a more specific model policy. Require the intended handler to survive.
+  const before = effectiveLocal(defaults);
+  const after = effectiveLocal(merged);
+  const expectedHandler = effectiveLocal(overrides)?.onToolApproval ?? before?.onToolApproval;
+  if (after?.onToolApproval !== expectedHandler) {
+    throw new Error(
+      'Conflicting approval settings. Include the intended onToolApproval handler in the overriding local options.'
+    );
   }
+  const dropped = droppedApprovalControl(before, after);
+  if (dropped)
+    throw new Error(`Repeat ${dropped} explicitly when overriding local approval settings`);
   return merged;
 }
