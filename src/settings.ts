@@ -221,13 +221,14 @@ const sandboxOptionsSchema = z
   .strict();
 
 // Both settings layers shallow-replace local objects. With a handler active,
-// require an explicit choice before dropping either enabled control.
+// keep explicit false values too. Omitting sandboxOptions can restore a user's
+// ambient sandbox policy and change which operations reach the handler.
 function droppedApprovalControl(before?: CursorLocalSettings, after?: CursorLocalSettings) {
   if (!after?.onToolApproval) return undefined;
-  if (before?.sandboxOptions?.enabled && after.sandboxOptions === undefined) {
+  if (before?.sandboxOptions !== undefined && after.sandboxOptions === undefined) {
     return 'sandboxOptions';
   }
-  if (before?.autoReview && after.autoReview === undefined) return 'autoReview';
+  if (before?.autoReview !== undefined && after.autoReview === undefined) return 'autoReview';
   return undefined;
 }
 
@@ -496,9 +497,9 @@ export const cursorProviderOptionsSchema: z.ZodType<CursorProviderOptions> = z
   .strict();
 
 function effectiveLocal(settings: CursorSettings) {
-  return settings.sdkAgentOptions && 'local' in settings.sdkAgentOptions
-    ? settings.sdkAgentOptions.local
-    : settings.local;
+  // Match the SDK spread, including explicit undefined. Model settings have
+  // not passed through Zod yet, so do not use `in` on the raw override.
+  return { ...settings, ...settings.sdkAgentOptions }.local;
 }
 
 export function mergeCursorSettings(
@@ -509,15 +510,32 @@ export function mergeCursorSettings(
   // A shallow merge can drop a default handler or let a default SDK override
   // shadow a more specific model policy. Require the intended handler to survive.
   const before = effectiveLocal(defaults);
+  const requested = effectiveLocal(overrides);
   const after = effectiveLocal(merged);
-  const expectedHandler = effectiveLocal(overrides)?.onToolApproval ?? before?.onToolApproval;
+  const expectedHandler = requested?.onToolApproval ?? before?.onToolApproval;
   if (after?.onToolApproval !== expectedHandler) {
     throw new Error(
       'Conflicting approval settings. Include the intended onToolApproval handler in the overriding local options.'
     );
   }
+  // An inherited SDK local object can still mask explicit model controls even
+  // when the handler matches. Both true and false affect when the SDK asks.
+  if (after?.onToolApproval && requested) {
+    const sandbox = requested.sandboxOptions;
+    if (
+      (requested.autoReview !== undefined && requested.autoReview !== after.autoReview) ||
+      (sandbox &&
+        (sandbox.enabled !== after.sandboxOptions?.enabled ||
+          sandbox.binaryPath !== after.sandboxOptions?.binaryPath))
+    ) {
+      throw new Error(
+        'Inherited sdkAgentOptions.local would mask the model approval policy. Override sdkAgentOptions.local on the model.'
+      );
+    }
+  }
   const dropped = droppedApprovalControl(before, after);
-  if (dropped)
+  if (dropped) {
     throw new Error(`Repeat ${dropped} explicitly when overriding local approval settings`);
+  }
   return merged;
 }

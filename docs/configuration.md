@@ -190,12 +190,13 @@ AI SDK tool approval messages.
 
 The provider forwards the handler on local creation and resume. For an injected agent, configure
 it directly on that agent. A cloud target or a shallow override that would drop the handler fails
-validation. When replacing `local`, include the handler and explicitly set any previously
-enabled `sandboxOptions` or `autoReview` controls in the replacement.
+validation. When replacing `local`, include the handler and repeat any previously specified
+`sandboxOptions` or `autoReview` settings, including explicit `false` values. Omitting
+`sandboxOptions` can restore the user's ambient sandbox policy and change when Cursor asks.
 Within a layer, `sdkAgentOptions.local` takes precedence over `local`. If provider defaults set
-`sdkAgentOptions.local.onToolApproval`, override it at that same path on the model. The provider
-rejects a model-level `local.onToolApproval` that an inherited handler would mask. Per-call
-options cannot replace it.
+`sdkAgentOptions.local.onToolApproval`, override the policy at that same path on the model.
+The provider rejects inherited SDK defaults that would mask a model's handler, Auto-review
+choice, sandbox setting or sandbox helper path. Per-call options cannot replace the handler.
 
 Define any of these callbacks once and reuse it across models that resume the same agent. A new
 function for each model instance resumes another handle, and the provider keeps every resumed handle
@@ -509,7 +510,7 @@ Message- and content-part-level provider options are not interpreted.
 - Managed keys inside `sdkAgentOptions`
 - `sdkAgentOptions.outputSchema` or `sdkAgentOptions.onToolApproval`
 - An approval handler on an injected or cloud agent, a masked or discarded handler, or an
-  override that drops an enabled sandbox or Auto-review setting while using a handler
+  override that drops a specified sandbox or Auto-review setting while using a handler
 - Unknown keys or invalid nested shapes
 
 See [sessions.md](sessions.md) for lifecycle behavior and [troubleshooting.md](troubleshooting.md)

@@ -219,8 +219,6 @@ describe('cursorSettingsSchema', () => {
       { local, sdkAgentOptions: { cloud: {} } },
       { agent: fakeAgent, sdkAgentOptions: { local } },
       { cloud: {}, sdkAgentOptions: { local } },
-      { local: { ...local, sandboxOptions: { enabled: true } }, sdkAgentOptions: { local } },
-      { local: { ...local, autoReview: true }, sdkAgentOptions: { local } },
     ]) {
       expect(cursorSettingsSchema.safeParse(invalid).success).toBe(false);
     }
@@ -443,16 +441,36 @@ describe('mergeCursorSettings', () => {
     expect(
       mergeCursorSettings({ local }, { local: { ...local, cwd: '/other' } }).local?.onToolApproval
     ).toBe(local.onToolApproval);
-    expect(() =>
-      mergeCursorSettings({ local: { ...local, sandboxOptions: { enabled: true } } }, { local })
-    ).toThrow(/sandboxOptions/);
-    expect(() =>
-      mergeCursorSettings(
-        { sdkAgentOptions: { local: { ...local, autoReview: true } } },
-        { sdkAgentOptions: { local } }
-      )
-    ).toThrow(/autoReview/);
   });
+
+  it.each([true, false])(
+    'requires explicit approval controls when replacing local settings (%s)',
+    (enabled) => {
+      const local = {
+        onToolApproval: async () => ({ kind: 'rejected' as const, reason: 'Denied' }),
+      };
+      for (const [control, field] of [
+        [{ sandboxOptions: { enabled } }, /sandboxOptions/],
+        [{ autoReview: enabled }, /autoReview/],
+      ] as const) {
+        const policy = { ...local, ...control };
+        expect(() => mergeCursorSettings({ local: policy }, { local })).toThrow(field);
+        expect(() =>
+          mergeCursorSettings(
+            { sdkAgentOptions: { local: policy } },
+            { sdkAgentOptions: { local } }
+          )
+        ).toThrow(field);
+        expect(() =>
+          cursorSettingsSchema.parse({ local: policy, sdkAgentOptions: { local } })
+        ).toThrow(field);
+        expect(
+          cursorSettingsSchema.safeParse({ local: policy, sdkAgentOptions: { local: policy } })
+            .success
+        ).toBe(true);
+      }
+    }
+  );
 
   it('uses model settings over defaults and shallow-replaces nested objects', () => {
     const defaults: CursorSettings = {

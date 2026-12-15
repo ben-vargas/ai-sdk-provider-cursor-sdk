@@ -438,7 +438,7 @@ describe('CursorAgentManager acquisition and ownership', () => {
     expect(key({ loadParentRules: false })).not.toBe(key({ loadParentRules: true }));
     expect(key({ loadParentRules: false })).not.toBe(key({}));
 
-    // Creation-time `settings.local` is not sent on resume, so its options must not split handles.
+    // These three settings apply only at creation, so they must not split resumed handles.
     expect(
       resumeCacheKey('agent-shared', {
         local: { onConnectionStateChange, onMcpElicitation, loadParentRules: false },

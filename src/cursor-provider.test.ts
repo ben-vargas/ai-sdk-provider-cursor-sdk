@@ -94,6 +94,45 @@ describe('createCursor', () => {
     expect(mockAgentCreate).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [{ autoReview: false }, { autoReview: true }],
+    [{ autoReview: true }, { autoReview: false }],
+    [{ sandboxOptions: { enabled: false } }, { sandboxOptions: { enabled: true } }],
+    [{ sandboxOptions: { enabled: true } }, { sandboxOptions: { enabled: false } }],
+    [
+      { sandboxOptions: { enabled: true, binaryPath: '/a' } },
+      { sandboxOptions: { enabled: true, binaryPath: '/b' } },
+    ],
+  ])('rejects inherited SDK settings that mask model approval controls %#', (defaults, model) => {
+    const onToolApproval = async () => ({ kind: 'rejected' as const, reason: 'Denied' });
+    const provider = createCursor({
+      defaultSettings: { sdkAgentOptions: { local: { ...defaults, onToolApproval } } },
+    });
+    expect(() => provider('auto', { local: model })).toThrow(/sdkAgentOptions.local/);
+    expect(() =>
+      provider('auto', { agentId: 'local', local: { ...model, onToolApproval } })
+    ).toThrow(/sdkAgentOptions.local/);
+    expect(() => provider('auto', { local: { ...defaults, onToolApproval } })).not.toThrow();
+    expect(() =>
+      provider('auto', { sdkAgentOptions: { local: { ...model, onToolApproval } } })
+    ).not.toThrow();
+  });
+
+  it('reports malformed SDK overrides through normal settings validation', () => {
+    const provider = createCursor();
+    expect(() => provider('auto', { sdkAgentOptions: 'bad' as never })).toThrow(
+      /^Invalid Cursor settings: sdkAgentOptions:/
+    );
+    expect(() =>
+      provider('auto', {
+        local: {
+          onToolApproval: async () => ({ kind: 'approved' as const }),
+          sandboxOptions: null as never,
+        },
+      })
+    ).toThrow(/^Invalid Cursor settings: local.sandboxOptions:/);
+  });
+
   it('uses the local resume target for approvals even with cloud creation defaults', async () => {
     mockAgentResume.mockResolvedValue(new FakeSDKAgent(loadDeltaFixture('text-only')));
     const provider = createCursor({ apiKey: 'key', defaultSettings: { cloud: {} } });

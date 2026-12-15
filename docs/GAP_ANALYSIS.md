@@ -307,8 +307,8 @@ Options:
   local agent creation. Cursor calls it with `{ state: 'reconnecting', attempt, trigger? }` when a
   local run commits to a non-immediate transport retry and with `{ state: 'connected' }` once the
   retried attempt makes progress. The delta stream is quiet in between, so an application can pause
-  its own idle timeout. Cursor does not persist the listener, and like the rest of `settings.local`
-  it is not sent on `agentId` resume; pass it through `sdkAgentOptions.local` there. The resume
+  its own idle timeout. Cursor does not persist the listener. To supply it on `agentId` resume,
+  pass it through `sdkAgentOptions.local`. The resume
   cache keys it by function identity. Its per-send replacement on `LocalSendOptions` is
   known-excluded: the provider maps only `force` per call.
 - `local.onMcpAuthRequest` (1.4.2): known-excluded on both `LocalAgentOptions` and
