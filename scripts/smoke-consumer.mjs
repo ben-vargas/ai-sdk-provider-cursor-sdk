@@ -85,7 +85,15 @@ try {
         modelParams: [{ id: 'fast', value: 'true' }],
         limits,
       };
-      const model = createCursor()('auto');
+      const model = createCursor()('auto', {
+        systemPrompt: { append: 'Use the project style.' },
+        local: {
+          onToolApproval: async (request, { signal }) => ({
+            kind: 'rejected',
+            reason: signal.aborted ? 'Cancelled' : request.kind,
+          }),
+        },
+      });
       const pendingWithOptions = generateText({
         model,
         prompt: 'type-only smoke',

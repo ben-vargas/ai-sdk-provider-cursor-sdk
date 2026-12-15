@@ -57,6 +57,12 @@ callbacks still require their own target-environment live smoke.
 | **A-16** | Should a resumed conversation preserve its current mode when no mode is configured? | Yes. The provider omits `SendOptions.mode` unless the call or model explicitly configures it, matching the SDK's documented omit-to-preserve behavior.                                                             | Resume a plan-mode agent with and without explicit `mode: 'plan'` and verify the effective mode. |
 | **A-17** | Can `partial-tool-call` arrive before `tool-call-started` or after completion?      | Yes. Known but uncorrelated/late partial snapshots are dropped with one compatibility warning rather than failing the stream; unknown semantic event types still fail closed.                                      | Capture real partial/start/completion ordering for built-in, MCP, and custom tools.              |
 
+## SDK 1.6.0 validation scope
+
+The `1.0.8` tests verify option forwarding, validation, resume isolation and event handling using
+fixtures and mocked agents. Live behavior of appended prompts, local approval requests, subagent
+approvals and cancellation while awaiting a decision remains unverified on this version.
+
 ## SDK 1.5.5 live validation (2026-12-08)
 
 The v7 (`1.0.7`) worktree passed all seven live integration tests on Node 24 with SDK `1.5.5` and

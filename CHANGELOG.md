@@ -7,6 +7,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.8] - 2026-12-14
+
+### Added
+
+- Extend the local Cursor system prompt with `systemPrompt: { append: text }`. A string still
+  replaces the prompt. Both forms work on creation and resume.
+- Pass `local.onToolApproval` to local agents on creation and resume. Resumed handles are
+  separated by approval handler identity, sandbox settings and Auto-review policy. The provider
+  rejects overrides that would silently drop an approval handler.
+
+### Changed
+
+- Pin `@cursor/sdk` from `1.5.5` to `1.6.0` (#30). The drift guard now also checks the accepted
+  forms of `systemPrompt` and `apiKey`. Provider credentials remain strings.
+- Keep per-send approval callbacks and `outputSchema` outside the provider's call options.
+  AI SDK JSON requests still warn and use client-side validation. Updated the warning to explain
+  the provider's behavior now that Cursor supports constrained replies on selected local models.
+
 ## [1.0.7] - 2026-12-08
 
 ### Added

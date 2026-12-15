@@ -76,10 +76,11 @@ await providerB.close();
 ```
 
 You can also construct a model with `{ agentId }`. Per-call `providerOptions.cursor.agentId` has the
-highest precedence. Resumed handles are cached by ID, effective `systemPrompt`, `tools` / `disallowedTools`, and `teamId` inside a
-provider, so later calls reuse a handle only when those settings match. The local resume path
-receives `systemPrompt`, `tools` / `disallowedTools`, and `sdkAgentOptions`, not creation-time `settings.local`,
-which is why the explicit store and `cwd` appear under `sdkAgentOptions.local` above.
+highest precedence. The provider separates resumed handles by ID, effective prompt, tool restrictions,
+team, MCP configuration and callback identity, including `onToolApproval`. Different resume-time
+sandbox or Auto-review settings also get separate handles. Only the approval handler carries over
+from `settings.local`. Put the store, `cwd` and other local resume options under `sdkAgentOptions.local`
+as shown above.
 
 Cursor auto-detects runtime from the ID: `bc-...` routes to cloud; other IDs route to the local
 store. Do not present an ID alone as durable local persistence: the validated default-store
@@ -163,7 +164,7 @@ start in the provider default `'agent'` mode.
 
 Local resume must resolve the same persistence store/workspace that contains the agent. Model
 `settings.local` is used during `Agent.create`; the explicit resume path passes auth, `teamId`, MCP servers,
-subagents, `systemPrompt`, `tools` / `disallowedTools`, and `sdkAgentOptions`. A cross-instance ID lookup through
+subagents, `systemPrompt`, `tools` / `disallowedTools`, `local.onToolApproval` and `sdkAgentOptions`. A cross-instance ID lookup through
 the default local store returned `agent_not_found` during the 2026-07-15 live validation, so it is
 not a supported persistence example.
 

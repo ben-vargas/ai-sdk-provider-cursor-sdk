@@ -97,11 +97,12 @@ current mode.
 
 ### Custom Cursor system prompt
 
-#### `systemPrompt?: string`
+#### `systemPrompt?: string | { append: string }`
 
-Explicitly replace the main local agent loop's entire built-in harness prompt. Configure this
-on the model or in `defaultSettings`; it is forwarded to both `Agent.create` and `Agent.resume`.
-The value must contain non-whitespace text, and its original whitespace is preserved.
+Pass `systemPrompt: { append: 'Follow the project conventions.' }` to extend the local agent's
+built-in prompt while keeping Cursor's tool-use guidance. A string replaces the entire prompt.
+Both forms preserve whitespace and require non-blank text. Configure the prompt on the model or
+in `defaultSettings`. The provider forwards it to both `Agent.create` and `Agent.resume`.
 
 ```ts
 const model = cursor('auto', {
@@ -144,6 +145,7 @@ Local runtime options:
 | `enableAgentRetries`      | `boolean`                                                          | Cursor transport/stall retry policy.                                                                                                                                            |
 | `onConnectionStateChange` | `(state: SDKConnectionState) => void`                              | Listener for local transport retries (`@cursor/sdk` 1.4.2+). Applied at creation; see below for resume.                                                                         |
 | `onMcpElicitation`        | `McpElicitationHandler`                                            | Handles local MCP `elicitation/create` (`mode: 'url'`) challenges (`@cursor/sdk` 1.5.5+). Applied at creation; see below for resume.                                            |
+| `onToolApproval`          | `ToolApprovalHandler`                                              | Decides local operations when Cursor asks, on creation and explicit resume (`@cursor/sdk` 1.6.0+).                                                                              |
 
 Cursor's `local.subagentInherit` (`@cursor/sdk` 1.0.35+) is not modeled here. It takes executor
 objects typed against unpublished SDK interfaces; pass it through `sdkAgentOptions.local` if you
@@ -163,7 +165,7 @@ resumed handles are keyed by the URL list.
 Cursor calls `local.onConnectionStateChange` with `{ state: 'reconnecting', attempt, trigger? }`
 when a local run commits to a transport retry and with `{ state: 'connected' }` once the retried
 attempt makes progress, so an application can pause its own idle timeout in between. Cursor does
-not persist the listener, and `settings.local` is not sent on `agentId` resume: pass it through
+not persist the listener, and this setting is omitted on `agentId` resume. Pass it through
 `sdkAgentOptions.local` there. Resumed handles are keyed by the listener's identity, so reuse one
 function to share a resumed handle.
 
@@ -174,9 +176,22 @@ through `sdkAgentOptions.local`, resumed handles are keyed by the handler's iden
 `local.onMcpElicitation` (`@cursor/sdk` 1.5.5+) handles local MCP `elicitation/create` challenges
 (currently `mode: 'url'`), advertising `elicitation.url` during MCP `initialize` and retrying the
 tool call when accepted (unset or returning `undefined` declines). Cursor does not persist the
-handler, and `settings.local` is not sent on `agentId` resume: pass it through
+handler, and this setting is omitted on `agentId` resume. Pass it through
 `sdkAgentOptions.local` there. Resumed handles are keyed by the handler's identity. Its per-send
 replacement on `LocalSendOptions` is not exposed.
+
+`local.onToolApproval` receives a request and `{ signal }`. Return an asynchronous decision such as
+`{ kind: 'rejected', reason: 'Outside the allowed workspace' }`. Cursor sends the reason to the
+model. Handle unknown request kinds explicitly. The SDK can ask about shell commands, writes,
+deletes, reads outside the workspace and MCP operations, including in subagents. With a sandbox
+or Auto-review, the handler can approve operations that would otherwise be refused. It never
+covers custom tools and does not intercept every operation. This callback is independent of
+AI SDK tool approval messages.
+
+The provider forwards the handler on local creation and resume. For an injected agent, configure
+it directly on that agent. A cloud target or a shallow override that would drop the handler fails
+validation. If you replace `local` through `sdkAgentOptions.local`, include the handler there too.
+The latter handler takes precedence. Per-call options cannot replace it.
 
 Define any of these callbacks once and reuse it across models that resume the same agent. A new
 function for each model instance resumes another handle, and the provider keeps every resumed handle
@@ -195,9 +210,8 @@ different path fails, and one that passes none reuses it.
 When both `local` and `cloud` are absent, the provider explicitly creates with `local: {}` rather
 than relying on undocumented omit-both behavior.
 
-`settings.local` is applied when creating an agent. On explicit `agentId` resume, the implementation
-passes auth, `teamId`, MCP servers, subagents, `systemPrompt`, `tools` / `disallowedTools`, and `sdkAgentOptions`; provide
-advanced resume-only local routing such as a custom store through `sdkAgentOptions.local`.
+On explicit `agentId` resume, only `onToolApproval` carries over from `settings.local`. Supply
+other local options, including a custom store, sandbox or Auto-review, in `sdkAgentOptions.local`.
 
 #### `cloud?: CloudAgentOptions`
 
@@ -368,8 +382,8 @@ to `4294967295` (uint32) and `maxOutputTokens` a positive safe integer.
 Cursor enforces these caps on local agents only (resolved using the same acquisition precedence as
 `CursorAgentManager`: cloud creation settings, `bc-` cloud agent IDs, injected `bc-` agents, and
 `sdkAgentOptions.cloud` reject `limits`, while an explicit local `agentId` or injected local agent
-still accepts `limits` even when provider defaults set `cloud`) and requires server-side account
-access. Caps are checked after each model call of the main agent loop (excluding `Task` subagents),
+still accepts `limits` even when provider defaults set `cloud`).
+Caps are checked after each model call of the main agent loop (excluding `Task` subagents),
 so a single call can exceed `maxOutputTokens` and finish normally if no further model call is
 needed. If the connection drops right after a model call and the run reconnects, that call can go
 uncounted, so each reconnect can allow one model call past a cap.
@@ -451,7 +465,7 @@ Call-level keys are strict and override model/provider defaults where they overl
 | `agentId`        | `string`                          | Resume target for this call. Non-empty after trimming.                                                                                                                                                |
 | `mode`           | `'agent' \| 'plan'`               | Per-send mode.                                                                                                                                                                                        |
 | `modelParams`    | `{ id: string; value: string }[]` | Per-send model parameters.                                                                                                                                                                            |
-| `limits`         | `CursorRunLimits`                 | Per-send local run caps (`maxSteps` / `maxOutputTokens`, `@cursor/sdk` 1.5.4+); replaces `settings.limits` as a whole. Account-gated; rejected on cloud targets.                                      |
+| `limits`         | `CursorRunLimits`                 | Per-send local run caps (`maxSteps` / `maxOutputTokens`, `@cursor/sdk` 1.5.4+); replaces `settings.limits` as a whole. Rejected on cloud targets.                                                     |
 | `idempotencyKey` | `string`                          | Per-send idempotency key.                                                                                                                                                                             |
 | `localForce`     | `boolean`                         | Sends `local: { force: true }` to preempt a live local run or recover a run whose host exited after claiming but before starting it (ordinary exited-host orphans close automatically since `1.5.2`). |
 

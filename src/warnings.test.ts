@@ -50,7 +50,7 @@ describe('generateAllWarnings', () => {
       type: 'unsupported',
       feature: 'maxOutputTokens',
       details:
-        'Cursor SDK does not accept a single-call maxOutputTokens cap; it will be ignored. For local multi-step run caps (account-gated), use settings.limits or providerOptions.cursor.limits.',
+        'Cursor SDK does not accept a single-call maxOutputTokens cap; it will be ignored. For local multi-step run caps, use settings.limits or providerOptions.cursor.limits.',
     });
     expect(warnings).toContainEqual({
       type: 'unsupported',
@@ -85,7 +85,7 @@ describe('generateAllWarnings', () => {
         type: 'unsupported',
         feature: 'responseFormat',
         details:
-          'Cursor SDK has no schema-constrained output; the JSON responseFormat is ignored and the call is treated as plain text. Validate client-side.',
+          'This provider does not map JSON responseFormat to Cursor outputSchema. The reply is plain text. Validate JSON client-side.',
       },
     ]);
   });

@@ -100,10 +100,11 @@ function objectIdentity(value: object | undefined): number | null {
  * effective configuration (including per-server `skills` policy and removals) is included in the
  * key. `hostMcpBridgeUrls` selects which MCP URLs bypass the local admin MCP policy.
  * `onMcpAuthRequest` answers the agent's MCP sign-in requests, `onMcpElicitation` handles MCP URL
- * elicitation challenges, and `onConnectionStateChange` is the caller's retry listener. The SDK
- * keeps these on the handle and does not persist them, so they are keyed by function identity: a
- * handle resumed with one callback must not serve another. `loadParentRules` controls whether extra
- * workspace `dirs` load ancestor `AGENTS.md` files and is likewise not persisted.
+ * elicitation challenges, `onToolApproval` decides local operations, and `onConnectionStateChange`
+ * is the caller's retry listener. The SDK keeps these on the handle, so they are keyed by
+ * function identity. Sandbox and Auto-review settings affect which operations ask for approval.
+ * `loadParentRules` controls whether extra workspace `dirs` load ancestor `AGENTS.md` files
+ * and is likewise not persisted.
  */
 export function resumeCacheKey(agentId: string, settings: CursorSettings): string {
   const effective = { ...settings, ...settings.sdkAgentOptions };
@@ -123,6 +124,9 @@ export function resumeCacheKey(agentId: string, settings: CursorSettings): strin
     hostMcpBridgeUrls: local?.hostMcpBridgeUrls ? [...local.hostMcpBridgeUrls].sort() : null,
     onMcpAuthRequest: objectIdentity(local?.onMcpAuthRequest),
     onMcpElicitation: objectIdentity(local?.onMcpElicitation),
+    onToolApproval: objectIdentity(effective.local?.onToolApproval),
+    autoReview: local?.autoReview ?? null,
+    sandboxOptions: canonicalizeJson(local?.sandboxOptions),
     onConnectionStateChange: objectIdentity(local?.onConnectionStateChange),
   });
 }
@@ -146,6 +150,9 @@ export class CursorAgentManager {
       const effective = { ...options.settings, ...options.settings.sdkAgentOptions };
       if (resumeId.startsWith('bc-') && effective.systemPrompt !== undefined) {
         throw new Error('systemPrompt is supported only by local Cursor agents');
+      }
+      if (resumeId.startsWith('bc-') && effective.local?.onToolApproval) {
+        throw new Error('onToolApproval is supported only by local Cursor agents');
       }
       const cacheKey = resumeCacheKey(resumeId, options.settings);
       const agentPromise = this.resumeAgent(resumeId, options);
@@ -258,6 +265,10 @@ export class CursorAgentManager {
     const { settings } = options;
     return {
       apiKey: options.apiKey,
+      // Preserve approval policy on explicit resume without replaying creation-only local options.
+      ...(settings.local?.onToolApproval
+        ? { local: { onToolApproval: settings.local.onToolApproval } }
+        : {}),
       ...(settings.teamId !== undefined ? { teamId: settings.teamId } : {}),
       ...(settings.mcpServers ? { mcpServers: settings.mcpServers } : {}),
       ...(settings.agents ? { agents: settings.agents } : {}),

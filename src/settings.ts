@@ -65,8 +65,8 @@ export interface CursorSettings {
   /** Team to attribute requests to (`x-cursor-team-id`). Sent on create and on every resume. */
   teamId?: number;
   mode?: 'agent' | 'plan';
-  /** Replaces Cursor's built-in harness prompt (local agents with server access only). */
-  systemPrompt?: string;
+  /** Replace the local harness prompt with a string or extend it with `{ append }`. */
+  systemPrompt?: string | { append: string };
   tools?: ToolName[];
   disallowedTools?: ToolName[];
   local?: CursorLocalSettings;
@@ -77,7 +77,7 @@ export interface CursorSettings {
   promptHistoryMode?: CursorPromptHistoryMode;
   systemMessageMode?: CursorSystemMessageMode;
   modelParams?: ModelParameterValue[];
-  /** Local-only, account-gated run caps (`maxSteps` / `maxOutputTokens`). Replaced as a whole per call by `providerOptions.cursor.limits`. */
+  /** Local-only run caps (`maxSteps` / `maxOutputTokens`). Replaced as a whole per call by `providerOptions.cursor.limits`. */
   limits?: CursorRunLimits;
   experimentalPreliminaryToolResults?: boolean;
   sdkAgentOptions?: Partial<Omit<AgentOptions, 'model' | 'apiKey' | 'agentId' | 'idempotencyKey'>>;
@@ -207,6 +207,15 @@ const agentDefinitionSchema = z
 const toolNameSchema = z.custom<ToolName>((value) => typeof value === 'string');
 const toolNamesSchema = z.array(toolNameSchema);
 
+const promptText = z
+  .string()
+  .refine((value) => value.trim().length > 0, 'systemPrompt cannot be blank');
+const systemPromptSchema = z.union([promptText, z.object({ append: promptText }).strict()]);
+const toolApprovalSchema = z.custom<NonNullable<LocalAgentOptions['onToolApproval']>>(
+  (value) => typeof value === 'function',
+  'onToolApproval must be a function'
+);
+
 const localOptionsSchema = z
   .object({
     cwd: z.union([z.string(), z.array(z.string())]).optional(),
@@ -223,6 +232,7 @@ const localOptionsSchema = z
       .optional(),
     customTools: customToolsSchema.optional(),
     enableAgentRetries: z.boolean().optional(),
+    onToolApproval: toolApprovalSchema.optional(),
     onConnectionStateChange: z
       .custom<
         NonNullable<LocalAgentOptions['onConnectionStateChange']>
@@ -321,10 +331,7 @@ export const cursorSettingsSchema: z.ZodType<CursorSettings> = z
     // zod 3's `.int()` accepts unsafe integers, so bound the range explicitly.
     teamId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
     mode: z.enum(['agent', 'plan']).optional(),
-    systemPrompt: z
-      .string()
-      .refine((value) => value.trim().length > 0, 'systemPrompt cannot be blank')
-      .optional(),
+    systemPrompt: systemPromptSchema.optional(),
     tools: toolNamesSchema.optional(),
     disallowedTools: toolNamesSchema.optional(),
     local: localOptionsSchema.optional(),
@@ -337,7 +344,15 @@ export const cursorSettingsSchema: z.ZodType<CursorSettings> = z
     modelParams: z.array(modelParameterSchema).optional(),
     limits: runLimitsSchema.optional(),
     experimentalPreliminaryToolResults: z.boolean().optional(),
-    sdkAgentOptions: z.record(z.string(), z.unknown()).optional(),
+    sdkAgentOptions: z
+      .looseObject({
+        systemPrompt: systemPromptSchema.optional(),
+        local: z.looseObject({ onToolApproval: toolApprovalSchema.optional() }).optional(),
+        // Send-only. An agent option here would silently leave the reply unconstrained.
+        outputSchema: z.never().optional(),
+        onToolApproval: z.never().optional(), // Must be under local.
+      })
+      .optional(),
     idempotencyKey: z.string().optional(),
     logger: z.union([loggerSchema, z.literal(false)]).optional(),
     verbose: z.boolean().optional(),
@@ -383,22 +398,34 @@ export const cursorSettingsSchema: z.ZodType<CursorSettings> = z
         message: 'tools and disallowedTools are supported only by local Cursor agents',
       });
     }
-    const sdkAgentOptions = settings.sdkAgentOptions as Record<string, unknown> | undefined;
+    const sdkAgentOptions = settings.sdkAgentOptions;
     // Match the SDK option spread precedence, including explicit undefined overrides.
     const effective = { ...settings, ...sdkAgentOptions };
+    if (settings.local?.onToolApproval && !effective.local?.onToolApproval) {
+      context.addIssue({
+        code: 'custom',
+        path: ['sdkAgentOptions', 'local'],
+        message: 'sdkAgentOptions.local would discard local.onToolApproval',
+      });
+    }
+    if (
+      effective.local?.onToolApproval &&
+      (settings.agent || effective.cloud || settings.agentId?.startsWith('bc-'))
+    ) {
+      context.addIssue({
+        code: 'custom',
+        path: sdkAgentOptions?.local
+          ? ['sdkAgentOptions', 'local', 'onToolApproval']
+          : ['local', 'onToolApproval'],
+        message: 'onToolApproval requires a provider-created or resumed local Cursor agent',
+      });
+    }
     const systemPrompt = effective.systemPrompt;
     if (systemPrompt !== undefined) {
       const path =
         sdkAgentOptions && 'systemPrompt' in sdkAgentOptions
           ? ['sdkAgentOptions', 'systemPrompt']
           : ['systemPrompt'];
-      if (typeof systemPrompt !== 'string' || systemPrompt.trim().length === 0) {
-        context.addIssue({
-          code: 'custom',
-          path,
-          message: 'systemPrompt must be a non-empty string',
-        });
-      }
       if (effective.cloud || settings.agentId?.startsWith('bc-')) {
         context.addIssue({
           code: 'custom',
@@ -447,5 +474,14 @@ export function mergeCursorSettings(
   defaults: CursorSettings = {},
   overrides: CursorSettings = {}
 ): CursorSettings {
-  return { ...defaults, ...overrides };
+  const merged = { ...defaults, ...overrides };
+  // Shallow replacement must not silently remove an approval policy.
+  if (
+    (defaults.local?.onToolApproval || defaults.sdkAgentOptions?.local?.onToolApproval) &&
+    !merged.local?.onToolApproval &&
+    !merged.sdkAgentOptions?.local?.onToolApproval
+  ) {
+    throw new Error('Model settings would discard the default onToolApproval handler');
+  }
+  return merged;
 }
