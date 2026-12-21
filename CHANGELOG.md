@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.9] - 2026-12-21
+
 ### Changed
 
 - Pin `@cursor/sdk` to `1.6.1` (#32). The provider keeps cancellation under its control and
