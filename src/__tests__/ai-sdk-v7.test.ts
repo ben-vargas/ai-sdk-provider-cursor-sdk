@@ -174,7 +174,7 @@ describe('AI SDK v7 integration over the mocked Cursor boundary', () => {
       completion: gate.promise,
     });
     const agent = new FakeSDKAgent(loadDeltaFixture('text-only'));
-    vi.spyOn(agent, 'send').mockImplementation(async (_message, options) => {
+    const send = vi.spyOn(agent, 'send').mockImplementation(async (_message, options) => {
       await options?.onDelta?.({ update: { type: 'text-delta', text: 'partial' } });
       return run;
     });
@@ -198,6 +198,7 @@ describe('AI SDK v7 integration over the mocked Cursor boundary', () => {
     }
 
     expect(thrown).toBe(reason);
+    expect(send.mock.calls[0]?.[1]).not.toHaveProperty('signal');
     expect(run.cancelCalls).toHaveLength(1);
     gate.resolve();
     await provider.close();

@@ -799,6 +799,7 @@ describe('CursorLanguageModel abort and cancellation', () => {
     const { stream } = await model(agent).doStream(callOptions({ abortSignal: controller.signal }));
     const collecting = collect(stream);
     await vi.waitFor(() => expect(agent.lastRun).toBeDefined());
+    expect(agent.sent[0]?.options).not.toHaveProperty('signal');
 
     controller.abort(reason);
     await expect(collecting).rejects.toBe(reason);

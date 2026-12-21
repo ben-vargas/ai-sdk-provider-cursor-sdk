@@ -7,6 +7,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Pin `@cursor/sdk` to `1.6.1` (#32). The provider keeps cancellation under its control and
+  omits the new `SendOptions.signal` to avoid cancelling the same run twice.
+
 ## [1.0.8] - 2026-12-14
 
 ### Added

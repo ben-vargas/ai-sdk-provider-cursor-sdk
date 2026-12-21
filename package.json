@@ -63,7 +63,7 @@
   "dependencies": {
     "@ai-sdk/provider": "^4.0.2",
     "@ai-sdk/provider-utils": "^5.0.5",
-    "@cursor/sdk": "1.6.0"
+    "@cursor/sdk": "1.6.1"
   },
   "peerDependencies": {
     "zod": "^4.1.8"
