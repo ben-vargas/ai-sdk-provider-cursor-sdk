@@ -521,6 +521,9 @@ agent calls and recorded events. The live results above apply to the versions in
 
 ## Cursor SDK 1.6.1
 
+Compared the published declarations with `1.6.0` and tested cancellation with mocked agents
+on Node 22 and 24. The live Cursor integration suite was skipped.
+
 - **Known-excluded** `SendOptions.signal`. Cursor cancels the run on abort and rejects `send()`
   or the active run's `wait()` and `stream()` with `ABORT_ERR`. Forwarding a signal would add
   a second cancellation path. The provider already handles AI SDK `abortSignal` and consumer

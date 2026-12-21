@@ -185,7 +185,7 @@ describe('CursorLanguageModel streaming and generation', () => {
     await languageModel.doGenerate(callOptions(overrides));
     expect(agent.sent).toHaveLength(2);
     for (const sent of agent.sent) {
-      expect(sent.options).toMatchObject({
+      expect(sent.options).toStrictEqual({
         model: { id: 'composer-2.5', params: [{ id: 'fast', value: 'true' }] },
         mode: 'agent',
         limits: { maxSteps: 2, maxOutputTokens: 1024 },
@@ -193,9 +193,6 @@ describe('CursorLanguageModel streaming and generation', () => {
         local: { force: true },
         onDelta: expect.any(Function),
       });
-      expect(sent.options).not.toHaveProperty('mcpServers');
-      expect(sent.options).not.toHaveProperty('onStep');
-      expect(sent.options).not.toHaveProperty('cloud');
     }
   });
 

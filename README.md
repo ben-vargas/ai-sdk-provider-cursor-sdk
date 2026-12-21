@@ -23,6 +23,9 @@ AI SDK v7 primitives.
 | `1.x`    | v7 (`LanguageModelV4`) | `@cursor/sdk@1.6.1` | `main`      | `latest`    |
 | `0.x`    | v6 (`LanguageModelV3`) | `@cursor/sdk@1.4.0` | `ai-sdk-v6` | `ai-sdk-v6` |
 
+The table shows the Cursor SDK pin on each branch. The published `1.0.8` package pins
+`@cursor/sdk@1.6.0`.
+
 The `main` branch and `latest` npm tag target AI SDK v7. The `ai-sdk-v6` branch and matching npm
 tag remain the maintained AI SDK v6 compatibility line.
 
