@@ -7,6 +7,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.9] - 2026-12-21
+
+### Changed
+
+- Pin `@cursor/sdk` to `1.6.1` (#32). The provider keeps cancellation under its control and
+  omits the new `SendOptions.signal` to avoid cancelling the same run twice.
+
+### Validation
+
+- Typecheck and offline tests passed against `1.6.1` on Node 22 and 24. Live Cursor integration
+  tests were skipped.
+
 ## [1.0.8] - 2026-12-14
 
 ### Added

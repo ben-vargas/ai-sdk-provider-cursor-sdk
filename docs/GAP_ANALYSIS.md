@@ -1,12 +1,11 @@
 # AI SDK v7/v6 gap analysis
 
 This document compares the union of AI SDK v7 (`LanguageModelV4` / `ProviderV4`) and AI SDK v6
-(`LanguageModelV3` / `ProviderV3`) with the public surface of `@cursor/sdk@1.6.0`, the version
+(`LanguageModelV3` / `ProviderV3`) with the public surface of `@cursor/sdk@1.6.1`, the version
 pinned on `main`. The `ai-sdk-v6` branch still pins `1.4.0`, so the
-[1.4.1 – 1.5.0](#cursor-sdk-141--150), [1.5.1 – 1.5.5](#cursor-sdk-151--155) and
-[1.6.0](#cursor-sdk-160) sections do not
-apply there. It describes the AI SDK v7 behavior implemented on `main`; rows that differ for the
-`ai-sdk-v6` branch are marked.
+[1.4.1 – 1.5.0](#cursor-sdk-141--150), [1.5.1 – 1.5.5](#cursor-sdk-151--155),
+[1.6.0](#cursor-sdk-160) and [1.6.1](#cursor-sdk-161) sections do not apply there.
+The comparison describes AI SDK v7 on `main` and marks rows that differ for `ai-sdk-v6`.
 
 This document defaults to the v7 `main` behavior. On the `ai-sdk-v6` branch, v7-only rows do not
 apply; where a row distinguishes versions, the v6 behavior is authoritative. Named Cursor SDK
@@ -160,7 +159,7 @@ path: usage still comes from `turn-ended` deltas and terminal `RunResult.usage`,
 the run being reported rather than to the agent's lifetime.
 
 `@cursor/sdk` declares `toTokenUsage` and `sumTokenUsage` in its internal `usage-types.d.ts`, but
-`@cursor/sdk@1.6.0` still does not export those functions from its public package entry point. The
+`@cursor/sdk@1.6.1` still does not export those functions from its public package entry point. The
 provider therefore performs the same documented field-wise fallback calculation locally rather than
 importing a non-exported subpath.
 
@@ -519,6 +518,18 @@ agent calls and recorded events. The live results above apply to the versions in
   Both event guards and the fail-closed handling of unknown semantic events remain in place.
 - Cursor passes the optional cancellation signal in `SDKCustomToolContext` directly to custom
   tools. The new Project, webhook and tool helper APIs are outside this provider's surface.
+
+## Cursor SDK 1.6.1
+
+Compared the published declarations with `1.6.0` and tested cancellation with mocked agents
+on Node 22 and 24. The live Cursor integration suite was skipped.
+
+- **Known-excluded** `SendOptions.signal`. Cursor cancels the run on abort and rejects `send()`
+  or the active run's `wait()` and `stream()` with `ABORT_ERR`. Forwarding a signal would add
+  a second cancellation path. The provider already handles AI SDK `abortSignal` and consumer
+  stream cancellation, preserves the original abort reason and calls `run.cancel()` even if
+  the handle arrives after the abort.
+- The `InteractionUpdate` and `NestedTaskUpdate` declarations are unchanged from `1.6.0`.
 
 ## Related documents
 

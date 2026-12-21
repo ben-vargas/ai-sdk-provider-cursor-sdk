@@ -41,7 +41,9 @@ type SendMappedKey = 'model' | 'mode' | 'onDelta' | 'idempotencyKey' | 'limits' 
 type SendProviderManagedKey = never;
 // outputSchema checks only the final local reply, requires an object root and
 // supports specific models. AI SDK JSON requests still warn and validate client-side.
-type SendKnownExcludedKey = 'onStep' | 'mcpServers' | 'cloud' | 'outputSchema';
+// Since 1.6.1, signal would also cancel the run and reject with ABORT_ERR. The provider
+// already cancels via run.cancel() and preserves the caller's original abort reason.
+type SendKnownExcludedKey = 'onStep' | 'mcpServers' | 'cloud' | 'outputSchema' | 'signal';
 type SendAccountedKey = SendMappedKey | SendProviderManagedKey | SendKnownExcludedKey;
 type RunLimitsMappedKey = 'maxSteps' | 'maxOutputTokens';
 
